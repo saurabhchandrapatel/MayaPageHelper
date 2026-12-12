@@ -13,10 +13,17 @@
     <option value="openai">ChatGPT (OpenAI)</option>
     <option value="gemini">Gemini (Google)</option>
     <option value="ollama">Ollama (Local)</option>
+    <option value="custom">Custom (OpenAI-compatible)</option>
   </select>
 
   <label for="apiKey">API Key:</label>
   <input type="password" id="apiKey" placeholder="Enter your API key" />
+
+  <label for="baseUrl">Endpoint / Base URL:</label>
+  <input type="text" id="baseUrl" placeholder="Ollama or custom OpenAI-compatible URL" />
+
+  <label for="model">Model:</label>
+  <input type="text" id="model" placeholder="Provider-specific model name" />
 
   <button id="saveBtn">Save Settings</button>
   <p id="status"></p>

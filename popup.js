@@ -5,19 +5,41 @@ document.addEventListener("DOMContentLoaded", () => {
   const summaryCheckbox = document.getElementById("summary");
   const quizCheckbox = document.getElementById("quiz");
   const voiceCheckbox = document.getElementById("voice");
+  const baseUrlInput = document.getElementById("baseUrl");
+  const modelInput = document.getElementById("model");
+  const baseUrlSection = baseUrlInput.closest(".section");
+  const apiKeySection = apiKey.closest(".section");
+
+  function updateProviderFields() {
+    const provider = aiProvider.value;
+    const needsKey = provider === "openai" || provider === "gemini";
+    const needsEndpoint = provider === "ollama" || provider === "custom";
+    apiKeySection.hidden = !needsKey;
+    baseUrlSection.hidden = !needsEndpoint;
+  }
+
+  aiProvider.addEventListener("change", updateProviderFields);
   const saveBtn = document.getElementById("saveConfig");
+  const saveStatus = document.getElementById("saveStatus");
 
   // Load saved configuration
   chrome.storage.local.get(
-    ["provider", "apiKey", "features"],
-    ({ provider, apiKey: key, features }) => {
+    ["provider", "apiKey", "features", "baseUrl", "model"],
+    ({ provider, apiKey: key, features, baseUrl, model }) => {
       if (provider) aiProvider.value = provider;
       if (key) apiKey.value = key;
+      if (baseUrl) baseUrlInput.value = baseUrl;
+      if (model) modelInput.value = model;
       if (features) {
         summaryCheckbox.checked = features.summary || false;
         quizCheckbox.checked = features.quiz || false;
         voiceCheckbox.checked = features.voice || false;
+      } else {
+        summaryCheckbox.checked = true;
+        quizCheckbox.checked = true;
+        voiceCheckbox.checked = true;
       }
+      updateProviderFields();
     }
   );
 
@@ -30,15 +52,30 @@ document.addEventListener("DOMContentLoaded", () => {
       quiz: quizCheckbox.checked,
       voice: voiceCheckbox.checked
     };
+    const baseUrl = baseUrlInput.value.trim();
+    const model = modelInput.value.trim();
 
     // Validate API key
-    if (key && key.length < 10) {
-      alert('❌ API key appears to be too short. Please check your key.');
+    if ((provider === "openai" || provider === "gemini") && (!key || key.length < 10)) {
+      saveStatus.textContent = "Enter a valid API key.";
+      saveStatus.style.color = "#a85d08";
+      return;
+    }
+    if ((provider === "ollama" || provider === "custom") && !baseUrl) {
+      saveStatus.textContent = "Enter an endpoint URL.";
+      saveStatus.style.color = "#a85d08";
       return;
     }
     
-    chrome.storage.local.set({ provider, apiKey: key, features }, () => {
-      alert("✅ Configuration saved!");
+    chrome.storage.local.set({ provider, apiKey: key, features, baseUrl, model }, () => {
+      saveStatus.textContent = "";
+      const original = saveBtn.textContent;
+      saveBtn.textContent = "Saved";
+      saveBtn.disabled = true;
+      setTimeout(() => {
+        saveBtn.textContent = original;
+        saveBtn.disabled = false;
+      }, 1200);
     });
   });
 });

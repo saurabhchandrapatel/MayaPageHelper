@@ -8,6 +8,7 @@ const quickReplyBtns = document.querySelectorAll(".quick-reply-btn");
 // Close sidebar functionality
 closeBtn.addEventListener("click", () => {
   parent.postMessage({ type: "CLOSE_SIDEBAR" }, "*");
+  chrome.runtime.sendMessage({ type: "CLOSE_SIDEBAR" });
 });
 
 window.addEventListener("message", (event) => {
@@ -16,8 +17,7 @@ window.addEventListener("message", (event) => {
 
 // Settings button functionality
 settingsBtn.addEventListener("click", () => {
-  // Placeholder for settings functionality
-  console.log("Settings clicked");
+  chrome.runtime.openOptionsPage();
 });
 
 // Send message functionality
@@ -54,7 +54,7 @@ quickReplyBtns.forEach(btn => {
 function appendMessage(text, sender) {
   const div = document.createElement("div");
   div.className = `message ${sender}`;
-  div.innerHTML = sender === "bot" ? marked.parse(text) : text; // render Markdown for bot
+  div.textContent = text;
   chatContainer.appendChild(div);
   chatContainer.scrollTop = chatContainer.scrollHeight;
 }

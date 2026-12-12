@@ -1,6 +1,5 @@
 // server.js
 import express from "express";
-import fetch from "node-fetch";
 import cors from "cors";
 
 const app = express();
@@ -9,14 +8,24 @@ app.use(cors());
 
 app.post("/gemini", async (req, res) => {
   const { prompt } = req.body;
+  if (typeof prompt !== "string" || !prompt.trim()) {
+    return res.status(400).json({ error: "prompt must be a non-empty string" });
+  }
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(500).json({ error: "GEMINI_API_KEY is not configured" });
+  }
   try {
-    const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/text-bison-001:generateText", {
+    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${process.env.GEMINI_API_KEY}`
+        "x-goog-api-key": process.env.GEMINI_API_KEY
       },
-      body: JSON.stringify({ prompt, temperature: 0.7, maxOutputTokens: 500 })
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.7, maxOutputTokens: 500 }
+      })
     });
     const data = await response.json();
     res.json(data);

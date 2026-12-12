@@ -8,7 +8,14 @@
 </head>
 <body>
   <div class="container">
-    <h2>Maya Page Helper</h2>
+    <header class="app-header">
+      <div class="app-mark"><img src="icons/maya-mark.svg" alt="" /></div>
+      <div>
+        <h2>Maya Page Helper</h2>
+        <p>Private AI workspace</p>
+      </div>
+    </header>
+    <main class="settings-form">
     <div class="section">
       <label for="aiProvider">AI Provider</label>
       <select id="aiProvider">
@@ -23,6 +30,14 @@
       <input type="password" id="apiKey" placeholder="Enter your API key" />
     </div>
     <div class="section">
+      <label for="baseUrl">Endpoint / Base URL</label>
+      <input type="text" id="baseUrl" placeholder="Ollama or custom OpenAI-compatible URL" />
+    </div>
+    <div class="section">
+      <label for="model">Model</label>
+      <input type="text" id="model" placeholder="Provider-specific model name" />
+    </div>
+    <div class="section">
       <label for="actions">Features</label>
       <div class="checkbox-group">
         <label><input type="checkbox" id="summary" /> Summarize Page</label>
@@ -31,6 +46,8 @@
       </div>
     </div>
     <button id="saveConfig">Save Configuration</button>
+    <p id="saveStatus" class="save-status" role="status" aria-live="polite"></p>
+    </main>
     <script src="popup.js"></script>
 </body>
 </html>

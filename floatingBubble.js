@@ -1,39 +1,37 @@
-// Create floating bubble
-
-let aiBubble = document.createElement("div");
+const aiBubble = document.createElement("button");
 aiBubble.id = "ai-floating-bubble";
-
-// Use the extension icon instead of emoji
-let iconUrl = chrome.runtime.getURL("icons/icon128.png");
-aiBubble.innerHTML = `<img src="${iconUrl}" style="width:70%; height:70%; border-radius:50%;">`;
-
-aiBubble.style.position = "fixed";
-aiBubble.style.bottom = "40px";
-aiBubble.style.right = "40px";
-aiBubble.style.width = "80px";
-aiBubble.style.height = "80px";
-aiBubble.style.background = "#fe6100"; // optional, can keep or remove
-aiBubble.style.borderRadius = "50%";
-aiBubble.style.display = "flex";
-aiBubble.style.alignItems = "center";
-aiBubble.style.justifyContent = "center";
-aiBubble.style.cursor = "pointer";
-aiBubble.style.boxShadow = "0 4px 12px rgba(0,0,0,0.3)";
-aiBubble.style.zIndex = "999999";
-aiBubble.style.transition = "transform 0.2s ease";
+aiBubble.type = "button";
+aiBubble.setAttribute("aria-label", "Open Maya Page Helper");
+aiBubble.title = "Open Maya Page Helper";
+aiBubble.innerHTML = `<img src="${chrome.runtime.getURL("icons/maya-mark.svg")}" alt="" />`;
+Object.assign(aiBubble.style, {
+  position: "fixed",
+  right: "20px",
+  bottom: "20px",
+  width: "42px",
+  height: "42px",
+  display: "grid",
+  placeItems: "center",
+  padding: "0",
+  border: "1px solid rgba(32,32,36,.12)",
+  borderRadius: "14px",
+  background: "rgba(255,255,255,.94)",
+  cursor: "pointer",
+  boxShadow: "0 4px 14px rgba(25,22,17,.12)",
+  zIndex: "999999",
+  transition: "transform 160ms ease, box-shadow 160ms ease, background 160ms ease"
+});
+const logoImage = aiBubble.querySelector("img");
+Object.assign(logoImage.style, { width: "22px", height: "22px" });
 document.body.appendChild(aiBubble);
-// Hover effect
-aiBubble.addEventListener("mouseenter", () => aiBubble.style.transform = "scale(1.1)");
-aiBubble.addEventListener("mouseleave", () => aiBubble.style.transform = "scale(1)");
-
-// // Open sidebar on click
-// aiBubble.addEventListener("click", () => {
-//   openSidebar();
-// });
-
-
-
-// Open sidebar on click
+aiBubble.addEventListener("mouseenter", () => {
+  aiBubble.style.transform = "translateY(-2px)";
+  aiBubble.style.boxShadow = "0 7px 18px rgba(25,22,17,.16)";
+});
+aiBubble.addEventListener("mouseleave", () => {
+  aiBubble.style.transform = "none";
+  aiBubble.style.boxShadow = "0 4px 14px rgba(25,22,17,.12)";
+});
 aiBubble.addEventListener("click", () => {
   openSidebar();
   aiBubble.style.display = "none"; // hide bubble when sidebar opens
@@ -57,9 +55,9 @@ function openSidebar() {
     height: "560px",          // bottom dock-style panel
     maxHeight: "80vh",
     border: "none",
-    borderRadius: "14px",
+    borderRadius: "18px",
     zIndex: "2147483647",
-    boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
+    boxShadow: "none",
     background: "transparent",
     overflow: "hidden"
   });
@@ -82,17 +80,24 @@ function openSidebar() {
 
 
 function handleSidebarMessage(event) {
+  if (!sidebarFrame || event.source !== sidebarFrame.contentWindow) return;
   if (event.data.type === "CLOSE_SIDEBAR") {
-    if (sidebarFrame) {
-      sidebarFrame.remove();
-      sidebarFrame = null;
-    }
-    window.removeEventListener("message", handleSidebarMessage);
-
-    // Show the bubble again
-    aiBubble.style.display = "flex";
+    closeSidebar();
   }
 }
+
+function closeSidebar() {
+  if (sidebarFrame) {
+    sidebarFrame.remove();
+    sidebarFrame = null;
+  }
+  window.removeEventListener("message", handleSidebarMessage);
+  aiBubble.style.display = "grid";
+}
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === "CLOSE_SIDEBAR") closeSidebar();
+});
 
 
 

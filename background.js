@@ -1,7 +1,7 @@
  
+importScripts("ai-utils.js");
 
-function hash(str){let h=0;for(let i=0;i<str.length;i++)h=((h<<5)-h+str.charCodeAt(i))|0;return h>>>0;}
-function getCacheKey(prompt, provider){ return `${provider}:${hash(prompt)}:${prompt.length}`; }
+const MayaUtils = globalThis.MayaAIUtils;
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   
@@ -39,11 +39,11 @@ async function handleAction(action, text) {
 
   // Load user configuration from storage (use local for security)
   const storage = await new Promise(resolve =>
-    chrome.storage.local.get(["provider", "apiKey", "features"], resolve)
+    chrome.storage.local.get(["provider", "apiKey", "features", "baseUrl", "model"], resolve)
   );
-  const provider = storage.provider || "gemini";
+  const provider = MayaUtils.normalizeProvider(storage.provider);
   const apiKey = storage.apiKey || "";
-  const features = storage.features || {};
+  const features = storage.features || { summary: true, quiz: true, voice: true };
 
 
 
@@ -53,32 +53,13 @@ async function handleAction(action, text) {
   if (action === "voice" && !features.voice) return "❌ Voice feature not enabled.";
   
   // Build prompt
-  let prompt = "";
-  switch (action) {
-    case "summarize":
-      prompt = `📘 Summarize this text for a student. Make it clear, simple, and easy to understand:\n${text}`;
-      break;
-    case "quiz":
-      prompt = `📝 Create 3 quiz questions from this text suitable for students to practice learning. Include 4 options each and indicate the correct answer:\n${text}`;
-      break;
-    case "voice":
-      prompt = `🔊 Read this text aloud clearly and in an engaging way for a student:\n${text}`;
-      break;
-    case "ask":
-      prompt = `🤔 Answer this as a friendly tutor would, using simple explanations and examples:\n${text}`;
-      break;
-    case "suggest_questions":
-      prompt = `❓ From this content, generate 3-5 thoughtful questions a student might ask to understand it better. Return only a JSON array of strings:\n${text}`;
-      break;
-    default:
-      prompt = text;
-  }
+  const prompt = MayaUtils.buildPrompt(action, text);
 
 
   
   try {
     // Use the callLLM function with appropriate parameters
-    const result = await callLLM(provider, apiKey, prompt, 0.7, 500);
+    const result = await callLLM(provider, apiKey, prompt, 0.7, 500, storage);
     return result;
   } catch (e) {
     return `❌ ${e.message}`;
@@ -94,10 +75,11 @@ async function handleAction(action, text) {
 /**
  * Generic function to call LLM APIs with rate limiting and caching
  */
-async function callLLM(provider, apiKey, prompt, temperature = 0.7, maxTokens = 500) {
+async function callLLM(provider, apiKey, prompt, temperature = 0.7, maxTokens = 500, settings = {}) {
 
-  // Validate API key
-  if (!apiKey || typeof apiKey !== 'string' || apiKey.length < 10) {
+  // API keys are required only for hosted providers.
+  if ((provider === "gemini" || provider === "openai") &&
+      (!apiKey || typeof apiKey !== "string" || apiKey.length < 10)) {
     throw new Error(`Invalid API key for ${provider}. Please check your settings.`);
   }
   
@@ -128,7 +110,7 @@ async function callLLM(provider, apiKey, prompt, temperature = 0.7, maxTokens = 
       const timeoutId = setTimeout(() => controller.abort(), 30000);
       try {
         const res = await fetchWithRetry(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(settings.model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(apiKey)}`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -163,7 +145,7 @@ async function callLLM(provider, apiKey, prompt, temperature = 0.7, maxTokens = 
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "gpt-4o-mini",
+              model: settings.model || "gpt-4o-mini",
               messages: [{ role: "user", content: prompt }],
               temperature,
               max_tokens: maxTokens
@@ -188,6 +170,62 @@ async function callLLM(provider, apiKey, prompt, temperature = 0.7, maxTokens = 
         throw e;
       }
     }
+    else if (provider === "ollama") {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
+      const baseUrl = (settings.baseUrl || "http://localhost:11434").replace(/\/$/, "");
+      try {
+        const res = await fetchWithRetry(`${baseUrl}/api/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: settings.model || "llama3.2",
+            stream: false,
+            messages: [{ role: "user", content: prompt }],
+            options: { temperature, num_predict: maxTokens }
+          }),
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+        if (!res.ok) throw new Error(`Ollama API error: ${res.status} ${res.statusText}`);
+        const data = await res.json();
+        result = data?.message?.content || "No response from Ollama";
+      } catch (e) {
+        clearTimeout(timeoutId);
+        if (e.name === "AbortError") throw new Error("Request timed out after 30 seconds");
+        throw e;
+      }
+    }
+    else if (provider === "custom") {
+      const baseUrl = settings.baseUrl;
+      if (!baseUrl) throw new Error("Custom API endpoint is not configured.");
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
+      try {
+        const res = await fetchWithRetry(baseUrl, {
+          method: "POST",
+          headers: {
+            ...(apiKey ? { "Authorization": `Bearer ${apiKey}` } : {}),
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model: settings.model || undefined,
+            messages: [{ role: "user", content: prompt }],
+            temperature,
+            max_tokens: maxTokens
+          }),
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+        if (!res.ok) throw new Error(`Custom API error: ${res.status} ${res.statusText}`);
+        const data = await res.json();
+        result = data?.choices?.[0]?.message?.content || data?.response || data?.result || "No response";
+      } catch (e) {
+        clearTimeout(timeoutId);
+        if (e.name === "AbortError") throw new Error("Request timed out after 30 seconds");
+        throw e;
+      }
+    }
 
     // Cache the successful response
     setCachedResponse(prompt, provider, result);
@@ -207,9 +245,9 @@ async function generateReplySuggestions(pageContent) {
   
   // Load user configuration
   const storage = await new Promise(resolve =>
-    chrome.storage.local.get(["provider", "apiKey", "features"], resolve)
+    chrome.storage.local.get(["provider", "apiKey", "features", "baseUrl", "model"], resolve)
   );
-  const provider = storage.provider || "gemini";
+  const provider = MayaUtils.normalizeProvider(storage.provider);
   const apiKey = storage.apiKey || "";
   
   // Create a prompt for generating reply suggestions
@@ -223,7 +261,7 @@ ${pageContent.substring(0, 5000)}
 `;
 
   try {
-    const result = await callLLM(provider, apiKey, prompt, 0.7, 300);
+    const result = await callLLM(provider, apiKey, prompt, 0.7, 300, storage);
     
     // Try to parse the result as JSON
     try {
@@ -258,10 +296,7 @@ async function fetchWithRetry(url, options, maxRetries = 3) {
     } catch (err) {
       lastError = err;
       
-      // Only retry on network errors, not on 4xx responses
-      if (!err.message.includes('fetch failed') && !err.message.includes('network')) {
-        throw err;
-      }
+      if (typeof err === "object" && err !== null && err.name === "AbortError") throw err;
       
       // Wait before retrying (exponential backoff)
       await new Promise(r => setTimeout(r, 1000 * Math.pow(2, attempt)));
@@ -298,8 +333,7 @@ function checkRateLimit(apiKey) {
 const responseCache = new Map();
 
 function getCacheKey(prompt, provider) {
-  // Use a hash or truncated version of the prompt to create a reasonable key
-  return `${provider}:${prompt.substring(0, 100)}`;
+  return MayaUtils.makeCacheKey(provider, prompt);
 }
 
 function getCachedResponse(prompt, provider) {
@@ -328,20 +362,6 @@ function setCachedResponse(prompt, provider, response) {
   }
 }
 
-// Optional: Clean up rate limit trackers periodically
-setInterval(() => {
-  const now = Date.now();
-  const windowMs = 60 * 1000; // 1 minute window
-  
-  Object.keys(apiCallTracker).forEach(key => {
-    apiCallTracker[key] = apiCallTracker[key].filter(time => now - time < windowMs);
-    
-    // Remove empty trackers
-    if (apiCallTracker[key].length === 0) {
-      delete apiCallTracker[key];
-    }
-  });
-}, 5 * 60 * 1000); // Run every 5 minutes
 
 
  

@@ -1,0 +1,15 @@
+{
+  "name": "maya-page-helper",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Maya Page Helper browser extension",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check ai-utils.js && node --check background.js && node --check content.js && node --check floatingBubble.js && node --check sidebar.js && node --check popup.js && node --check options.js && node --check server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0"
+  }
+}

@@ -28,7 +28,8 @@ An open-source Chrome extension that provides AI-powered text assistance directl
 
 - OpenAI (GPT models)
 - Google Gemini
-- Any local AI with API endpoint
+- Ollama at a local base URL
+- OpenAI-compatible custom endpoints
 
 ## Installation
 
