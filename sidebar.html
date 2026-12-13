@@ -97,6 +97,17 @@
     </div>
   </div>
 
+  <dialog id="dataUseConsentDialog" class="data-use-dialog"
+    aria-labelledby="dataUseConsentTitle" aria-describedby="dataUseConsentMessage">
+    <div class="data-use-dialog__content">
+      <h2 id="dataUseConsentTitle">Before you use AI</h2>
+      <p id="dataUseConsentMessage"></p>
+      <div class="data-use-dialog__actions">
+        <button id="cancelDataUseConsent" type="button">Cancel</button>
+        <button id="acceptDataUseConsent" type="button">Continue</button>
+      </div>
+    </div>
+  </dialog>
 
   <script src="ai-utils.js"></script>
   <script src="sidebar.js"></script>

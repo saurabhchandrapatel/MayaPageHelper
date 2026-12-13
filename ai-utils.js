@@ -129,6 +129,48 @@
     return supported.includes(provider) ? provider : "gemini";
   }
 
+  function getDataUseConsentIdentity(provider, baseUrl = "") {
+    const normalizedProvider = normalizeProvider(provider);
+    if (normalizedProvider !== "ollama" && normalizedProvider !== "custom") {
+      return `${normalizedProvider}|`;
+    }
+
+    const endpoint = normalizedProvider === "ollama" && !baseUrl
+      ? "http://localhost:11434"
+      : baseUrl;
+    try {
+      return `${normalizedProvider}|${new URL(endpoint).origin}`;
+    } catch (_) {
+      return `${normalizedProvider}|unconfigured`;
+    }
+  }
+
+  function buildDataUseDisclosure(provider, baseUrl = "") {
+    const normalizedProvider = normalizeProvider(provider);
+    if (normalizedProvider === "chrome") {
+      return "Maya Page Helper reads selected text locally to display its toolbar. If you continue, your request and selected or reviewed text will be processed on this device by Chrome's built-in Gemini Nano model. Chrome may download the model before first use. No text is sent to a Maya Page Helper server.";
+    }
+    if (normalizedProvider === "openai") {
+      return "Maya Page Helper reads selected text locally to display its toolbar. If you continue, your request and selected or reviewed text will be sent to OpenAI's cloud API. The OpenAI API key saved in settings is used to authenticate the request. Text may be sensitive; review OpenAI's policies before continuing.";
+    }
+    if (normalizedProvider === "gemini") {
+      return "Maya Page Helper reads selected text locally to display its toolbar. If you continue, your request and selected or reviewed text will be sent to Google's Gemini cloud API. The Gemini API key saved in settings is used to authenticate the request. Text may be sensitive; review Google's policies before continuing.";
+    }
+
+    const endpoint = normalizedProvider === "ollama" && !baseUrl
+      ? "http://localhost:11434"
+      : baseUrl;
+    let target = "the configured endpoint";
+    try {
+      target = new URL(endpoint).origin;
+    } catch (_) {}
+
+    if (normalizedProvider === "ollama") {
+      return `Maya Page Helper reads selected text locally to display its toolbar. If you continue, your request and selected or reviewed text will be sent to the Ollama endpoint ${target}. A local endpoint processes it on your device; a remote endpoint operator can receive it.`;
+    }
+    return `Maya Page Helper reads selected text locally to display its toolbar. If you continue, your request and selected or reviewed text will be sent to the custom endpoint ${target}. Its operator can receive the text and any API key saved for that endpoint.`;
+  }
+
   function escapeHTML(value) {
     return String(value).replace(/[&<>"']/g, (character) => ({
       "&": "&amp;",
@@ -149,6 +191,8 @@
     createContextSnapshot,
     parseGroundedResponse,
     normalizeProvider,
+    getDataUseConsentIdentity,
+    buildDataUseDisclosure,
     escapeHTML
   };
 });

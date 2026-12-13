@@ -66,6 +66,15 @@
       .ou-voice-btn:hover{background:#155fa0;}
       .ou-bubble__content{padding:16px;overflow:auto;font-size:13px;line-height:1.65;background:#f7f7f4;}
       .ou-bubble__footer{padding:8px 12px;font-size:10px;color:#aaa9b0;text-align:right;text-transform:uppercase;letter-spacing:.06em;}
+      .ou-consent-dialog{width:min(440px,calc(100vw - 40px));max-width:440px;padding:22px;border:1px solid var(--ou-border);
+        border-radius:16px;background:#fff;color:var(--ou-fg);box-shadow:var(--ou-elev);font:13px/1.6 var(--ou-font);}
+      .ou-consent-dialog::backdrop{background:rgba(20,18,16,.48);}
+      .ou-consent-dialog h2{margin:0 0 10px;font-size:17px;line-height:1.3;}
+      .ou-consent-dialog p{margin:0;color:#55545b;}
+      .ou-consent-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;}
+      .ou-consent-actions button{border:1px solid var(--ou-border);border-radius:9px;padding:9px 13px;
+        background:#f7f6f2;color:#39383d;font:700 12px var(--ou-font);cursor:pointer;}
+      .ou-consent-actions button[data-consent-accept]{border-color:#1d1d21;background:#1d1d21;color:#fff;}
     `;
     shadow.appendChild(style);
     document.documentElement.appendChild(root);
@@ -264,18 +273,128 @@
       showResultBubble('❌ Selected text is too long or invalid.');
       return;
     }
+    const text = selectedText;
+    getConsentSettings((error, settings) => {
+      if (error) return showResultBubble(`❌ ${error.message}`);
+      const provider = MayaAIUtils.normalizeProvider(settings.provider);
+      const identity = MayaAIUtils.getDataUseConsentIdentity(provider, settings.baseUrl);
+      if (settings.dataUseConsents?.[provider] === identity) {
+        runAIAction(action, text);
+        return;
+      }
+
+      showDataUseConsent(
+        provider,
+        identity,
+        MayaAIUtils.buildDataUseDisclosure(provider, settings.baseUrl),
+        () => runAIAction(action, text),
+        () => showResultBubble("Request canceled. No text was sent.", action)
+      );
+    });
+  }
+
+  function runAIAction(action, text) {
     showOverlay();
     try {
-      chrome.runtime.sendMessage({ type: "RUN_AI_ACTION", action, text: selectedText }, (res) => {
+      chrome.runtime.sendMessage({ type: "RUN_AI_ACTION", action, text }, (response) => {
         removeOverlay();
-        if (chrome.runtime.lastError)
-          return showResultBubble(`❌ ${chrome.runtime.lastError.message}`);
-        showResultBubble(res?.result || "❌ No response from AI", action);
+        if (chrome.runtime.lastError) {
+          showResultBubble(`❌ ${chrome.runtime.lastError.message}`);
+          return;
+        }
+        if (response?.consentRequired) {
+          showDataUseConsent(
+            response.provider,
+            response.consentIdentity,
+            response.disclosure,
+            () => runAIAction(action, text),
+            () => showResultBubble("Request canceled. No text was sent.", action)
+          );
+          return;
+        }
+        showResultBubble(response?.result || "❌ No response from AI", action);
       });
-    } catch (err) {
+    } catch (error) {
       removeOverlay();
-      showResultBubble(`❌ ${err}`);
+      showResultBubble(`❌ ${error.message}`);
     }
+  }
+
+  function getConsentSettings(callback) {
+    chrome.storage.local.get(["provider", "baseUrl", "dataUseConsents"], (settings) => {
+      if (chrome.runtime.lastError) {
+        callback(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      callback(null, settings);
+    });
+  }
+
+  function saveDataUseConsent(provider, identity, callback) {
+    chrome.storage.local.get(["dataUseConsents"], (settings) => {
+      if (chrome.runtime.lastError) {
+        showResultBubble(`❌ ${chrome.runtime.lastError.message}`);
+        return;
+      }
+      const consents = settings.dataUseConsents && typeof settings.dataUseConsents === "object" &&
+        !Array.isArray(settings.dataUseConsents)
+        ? settings.dataUseConsents
+        : {};
+      consents[provider] = identity;
+      chrome.storage.local.set({ dataUseConsents: consents }, () => {
+        if (chrome.runtime.lastError) {
+          showResultBubble(`❌ ${chrome.runtime.lastError.message}`);
+          return;
+        }
+        callback();
+      });
+    });
+  }
+
+  function showDataUseConsent(provider, identity, disclosure, onContinue, onCancel) {
+    const { shadow } = ensureUIRoot();
+    const dialog = document.createElement("dialog");
+    dialog.className = "ou-consent-dialog";
+    dialog.setAttribute("aria-labelledby", "ou-consent-title");
+    dialog.setAttribute("aria-describedby", "ou-consent-description");
+
+    const title = document.createElement("h2");
+    title.id = "ou-consent-title";
+    title.textContent = "Before you use AI";
+    const message = document.createElement("p");
+    message.id = "ou-consent-description";
+    message.textContent = disclosure;
+    const actions = document.createElement("div");
+    actions.className = "ou-consent-actions";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "Cancel";
+    const accept = document.createElement("button");
+    accept.type = "button";
+    accept.dataset.consentAccept = "true";
+    accept.textContent = "Continue";
+    actions.append(cancel, accept);
+    dialog.append(title, message, actions);
+
+    let settled = false;
+    const close = (accepted) => {
+      if (settled) return;
+      settled = true;
+      dialog.close();
+      dialog.remove();
+      if (accepted) saveDataUseConsent(provider, identity, onContinue);
+      else onCancel();
+    };
+    cancel.addEventListener("click", () => close(false));
+    accept.addEventListener("click", () => close(true));
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      close(false);
+    });
+
+    shadow.appendChild(dialog);
+    dialog.showModal();
+    cancel.focus();
   }
 
   // === Utils ===

@@ -10,24 +10,29 @@ An open-source Chrome extension that provides AI-powered text assistance directl
 - ✍️ **Paraphrasing** - Rewrite text in simpler terms
 - 💡 **Explanations** - Get detailed explanations
 - 🔑 **Key Points** - Extract important information
+- 💬 **Source-Aware Chat** - Choose page or selected-text context, review it, and see matching source excerpts
 
-## Privacy First
+## Privacy and Data Use
 
-- **Zero tracking** - No analytics, no data collection
-- **Local storage only** - Your API keys never leave your device
-- **Open source** - Verify the code yourself
-- **No external servers** - Works entirely in your browser
+- Read the [Privacy Policy](https://github.com/saurabhchandrapatel/MayaPageHelper/wiki/Privacy-Policy-for-Maya-Page-Helper) for the full data-handling details.
+- The extension does not include analytics or a Maya-operated backend.
+- Provider settings and API keys are saved in Chrome extension local storage.
+- When you request an AI action, the prompt and the text needed for that action are sent to the provider or endpoint you configured. This may be a cloud service (such as OpenAI or Google Gemini), a custom endpoint, or a local model (such as Ollama or Chrome built-in AI).
+- Provider credentials are used to authenticate requests to the configured provider; they do not stay on-device when a remote provider requires them.
+- Page text is not sent automatically just because you open a page or the chat. Review the context and provider settings before sending a request.
+- **Open source** - Verify the code yourself.
 
 ## Setup
 
 1. Install the extension
-2. Add your AI provider API key in the popup settings
-3. Select text on any webpage and choose an action
+2. Choose a provider in the popup or settings. Add an API key only when your provider requires one.
+3. Select text on a webpage and choose an action, or open chat to ask about reviewed page/selection context.
 
 ## Supported AI Providers
 
 - OpenAI (GPT models)
 - Google Gemini
+- Chrome built-in AI (Gemini Nano, on supported Chrome/device configurations)
 - Ollama at a local base URL
 - OpenAI-compatible custom endpoints
 

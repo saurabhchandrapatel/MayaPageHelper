@@ -89,6 +89,27 @@ test("unknown provider is normalized to Gemini", () => {
   assert.equal(utils.normalizeProvider("chrome"), "chrome");
 });
 
+test("data-use consent identity changes with the configured provider endpoint", () => {
+  const first = utils.getDataUseConsentIdentity("custom", "https://user:secret@example.com/v1?token=hidden");
+  assert.equal(first, "custom|https://example.com");
+  assert.notEqual(first, utils.getDataUseConsentIdentity("custom", "https://other.example"));
+  assert.equal(
+    utils.getDataUseConsentIdentity("ollama"),
+    "ollama|http://localhost:11434"
+  );
+  assert.equal(utils.getDataUseConsentIdentity("openai"), "openai|");
+});
+
+test("provider disclosures distinguish cloud services from local processing", () => {
+  assert.match(utils.buildDataUseDisclosure("openai"), /OpenAI's cloud API/);
+  assert.match(utils.buildDataUseDisclosure("openai"), /API key/);
+  assert.match(utils.buildDataUseDisclosure("chrome"), /on this device/);
+  assert.match(
+    utils.buildDataUseDisclosure("custom", "https://api.example/v1"),
+    /https:\/\/api\.example/
+  );
+});
+
 test("suggestion parser accepts JSON and rejects unsafe lengths", () => {
   assert.deepEqual(
     utils.parseSuggestions('[\"A useful reply\",\"Another reply\"]'),

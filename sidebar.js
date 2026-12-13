@@ -14,6 +14,10 @@ const contextPreviewText = document.getElementById("contextPreviewText");
 const contextTruncationNotice = document.getElementById("contextTruncationNotice");
 const cancelContextPreview = document.getElementById("cancelContextPreview");
 const useContextPreview = document.getElementById("useContextPreview");
+const dataUseConsentDialog = document.getElementById("dataUseConsentDialog");
+const dataUseConsentMessage = document.getElementById("dataUseConsentMessage");
+const cancelDataUseConsent = document.getElementById("cancelDataUseConsent");
+const acceptDataUseConsent = document.getElementById("acceptDataUseConsent");
 let contextMode = "page";
 let contextSnapshot = null;
 let pendingRetry = null;
@@ -21,6 +25,8 @@ let pendingRetryButton = null;
 let selectedProvider = "gemini";
 let chromeAISessionPromise = null;
 let chromeAIQueue = Promise.resolve();
+let consentDialogSettlement = null;
+let requestInProgress = false;
 
 chrome.storage.local.get(["provider"], ({ provider }) => {
   selectedProvider = MayaAIUtils.normalizeProvider(provider);
@@ -29,6 +35,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.provider) {
     selectedProvider = MayaAIUtils.normalizeProvider(changes.provider.newValue);
   }
+});
+
+cancelDataUseConsent.addEventListener("click", () => settleDataUseConsent(false));
+acceptDataUseConsent.addEventListener("click", () => settleDataUseConsent(true));
+dataUseConsentDialog.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  settleDataUseConsent(false);
 });
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -248,6 +261,80 @@ function hideTyping() {
   sendBtn.disabled = false;
 }
 
+function getLocalSettings(keys) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(keys, (settings) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      resolve(settings);
+    });
+  });
+}
+
+function saveDataUseConsent(provider, identity) {
+  return getLocalSettings(["dataUseConsents"]).then((settings) => {
+    const consents = settings.dataUseConsents && typeof settings.dataUseConsents === "object" &&
+      !Array.isArray(settings.dataUseConsents)
+      ? settings.dataUseConsents
+      : {};
+    consents[provider] = identity;
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.set({ dataUseConsents: consents }, () => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+        resolve();
+      });
+    });
+  });
+}
+
+function showDataUseConsent(consent) {
+  dataUseConsentMessage.textContent = consent.disclosure;
+  return new Promise((resolve, reject) => {
+    consentDialogSettlement = { provider: consent.provider, identity: consent.consentIdentity, resolve, reject };
+    try {
+      dataUseConsentDialog.showModal();
+      cancelDataUseConsent.focus();
+    } catch (error) {
+      consentDialogSettlement = null;
+      reject(error);
+    }
+  });
+}
+
+function settleDataUseConsent(accepted) {
+  if (!consentDialogSettlement) return;
+  const { provider, identity, resolve, reject } = consentDialogSettlement;
+  consentDialogSettlement = null;
+  if (dataUseConsentDialog.open) dataUseConsentDialog.close();
+  if (!accepted) {
+    resolve(false);
+    return;
+  }
+  if (provider === "chrome") getChromeAISession();
+  saveDataUseConsent(provider, identity).then(
+    () => resolve(true),
+    reject
+  );
+}
+
+async function ensureDataUseConsent() {
+  const settings = await getLocalSettings(["provider", "baseUrl", "dataUseConsents"]);
+  const provider = MayaAIUtils.normalizeProvider(settings.provider);
+  selectedProvider = provider;
+  const identity = MayaAIUtils.getDataUseConsentIdentity(provider, settings.baseUrl);
+  if (settings.dataUseConsents?.[provider] === identity) return true;
+  return showDataUseConsent({
+    provider,
+    consentIdentity: identity,
+    disclosure: MayaAIUtils.buildDataUseDisclosure(provider, settings.baseUrl)
+  });
+}
+
 function getChromeAISession() {
   if (!chromeAISessionPromise) {
     chromeAISessionPromise = createChromeAISession().then(
@@ -409,8 +496,19 @@ async function loadContextSnapshot() {
 let contextPreviewRequest = 0;
 
 async function reviewCurrentContext() {
+  if (requestInProgress) return;
   if (!contextPreview.hidden) {
     closeContextPreview(false);
+    return;
+  }
+
+  try {
+    if (!(await ensureDataUseConsent())) {
+      contextStatus.textContent = "Canceled. Page text was not read or sent.";
+      return;
+    }
+  } catch (error) {
+    contextStatus.textContent = error.message;
     return;
   }
 
@@ -443,11 +541,20 @@ async function reviewCurrentContext() {
 }
 
 async function askAboutPage(question, retrySnapshot = null) {
-  const chromeSessionWarmup = selectedProvider === "chrome" ? getChromeAISession() : null;
+  if (requestInProgress) return;
+  requestInProgress = true;
   if (typingIndicator) hideTyping();
-  showTyping();
+  let chromeSessionWarmup = null;
 
   try {
+    if (!(await ensureDataUseConsent())) {
+      requestInProgress = false;
+      appendMessage("Request canceled. No text was sent.", "bot");
+      return;
+    }
+    chromeSessionWarmup = selectedProvider === "chrome" ? getChromeAISession() : null;
+    showTyping();
+
     const reviewedSnapshot = retrySnapshot ||
       (contextSnapshot && contextSnapshot.mode === contextMode ? contextSnapshot : null);
     clearPendingRetry();
@@ -477,9 +584,22 @@ async function askAboutPage(question, retrySnapshot = null) {
       const runtimeError = chrome.runtime.lastError;
       hideTyping();
       if (runtimeError) {
+        requestInProgress = false;
         showRetryableError(`❌ ${runtimeError.message}`, question, snapshot);
         return;
       }
+      if (response?.consentRequired) {
+        requestInProgress = false;
+        if (chromeSessionWarmup) discardChromeAISession();
+        showDataUseConsent(response).then((accepted) => {
+          if (accepted) askAboutPage(question, snapshot);
+          else appendMessage("Request canceled. No text was sent.", "bot");
+        }).catch((error) => {
+          appendMessage(`❌ ${error.message}`, "bot");
+        });
+        return;
+      }
+      requestInProgress = false;
       if (typeof response?.result === "string" && response.result.startsWith("❌")) {
         if (response.result.startsWith("❌ Keep your question")) {
           appendMessage(response.result, "bot");
@@ -494,6 +614,7 @@ async function askAboutPage(question, retrySnapshot = null) {
     });
   } catch (error) {
     hideTyping();
+    requestInProgress = false;
     if (chromeSessionWarmup) discardChromeAISession();
     appendMessage(`❌ ${error.message}`, "bot");
   }

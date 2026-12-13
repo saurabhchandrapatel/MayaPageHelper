@@ -26,6 +26,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     
     handleAction(request.action, request.text, request.context)
       .then(result => {
+        if (result && typeof result === "object" && result.consentRequired) {
+          sendResponse(result);
+          return;
+        }
         sendResponse({ result });
       })
       .catch(err => {
@@ -39,11 +43,21 @@ async function handleAction(action, text, context) {
 
   // Load user configuration from storage (use local for security)
   const storage = await new Promise(resolve =>
-    chrome.storage.local.get(["provider", "apiKey", "features", "baseUrl", "model"], resolve)
+    chrome.storage.local.get(["provider", "apiKey", "features", "baseUrl", "model", "dataUseConsents"], resolve)
   );
   const provider = MayaUtils.normalizeProvider(storage.provider);
   const apiKey = storage.apiKey || "";
   const features = storage.features || { summary: true, quiz: true, voice: true };
+
+  const consentIdentity = MayaUtils.getDataUseConsentIdentity(provider, storage.baseUrl);
+  if (storage.dataUseConsents?.[provider] !== consentIdentity) {
+    return {
+      consentRequired: true,
+      provider,
+      consentIdentity,
+      disclosure: MayaUtils.buildDataUseDisclosure(provider, storage.baseUrl)
+    };
+  }
 
 
 

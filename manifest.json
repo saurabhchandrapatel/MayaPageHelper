@@ -2,14 +2,13 @@
   "manifest_version": 3,
   "name": "Maya Page Helper",
   "short_name": "Maya Helper",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "minimum_chrome_version": "88",
-  "description": "AI-powered text assistant for summarizing, explaining, and creating quizzes from selected text on any webpage.",
+  "description": "Summarize, explain, and chat about selected text or page content with your chosen AI provider.",
 
   "permissions": [
     "storage",
     "activeTab",
-    "tabs",
     "scripting",
     "clipboardWrite"
   ],
@@ -32,7 +31,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["libs/marked.min.js", "floatingBubble.js", "content.js"],
+      "js": ["libs/marked.min.js", "ai-utils.js", "floatingBubble.js", "content.js"],
       "css": ["styles.css"],
       "run_at": "document_idle"
     }

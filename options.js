@@ -2,6 +2,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const provider = document.getElementById('provider');
   const apiKey = document.getElementById('apiKey');
   const saveBtn = document.getElementById('saveBtn');
+  const resetConsentBtn = document.getElementById('resetConsentBtn');
   const status = document.getElementById('status');
   const baseUrl = document.getElementById('baseUrl');
   const model = document.getElementById('model');
@@ -50,6 +51,16 @@ document.addEventListener('DOMContentLoaded', () => {
     chrome.storage.local.set(settings, () => {
       status.textContent = 'Settings saved!';
       setTimeout(() => status.textContent = '', 2000);
+    });
+  });
+
+  resetConsentBtn.addEventListener('click', () => {
+    chrome.storage.local.remove(['dataUseConsents'], () => {
+      if (chrome.runtime.lastError) {
+        status.textContent = `Could not reset consent: ${chrome.runtime.lastError.message}`;
+        return;
+      }
+      status.textContent = 'Consent reset. You will be asked again before your next AI request.';
     });
   });
 });
