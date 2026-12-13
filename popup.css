@@ -63,6 +63,12 @@ body {
 .settings-form { padding: 14px 16px 16px; }
 
 .section { margin: 0 0 12px; }
+.provider-note {
+  margin: -4px 0 12px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
 
 label {
   display: block;

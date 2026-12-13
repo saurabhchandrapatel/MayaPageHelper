@@ -9,13 +9,21 @@ document.addEventListener("DOMContentLoaded", () => {
   const modelInput = document.getElementById("model");
   const baseUrlSection = baseUrlInput.closest(".section");
   const apiKeySection = apiKey.closest(".section");
+  const modelSection = modelInput.closest(".section");
+  const providerNote = document.getElementById("providerNote");
 
   function updateProviderFields() {
     const provider = aiProvider.value;
     const needsKey = provider === "openai" || provider === "gemini";
     const needsEndpoint = provider === "ollama" || provider === "custom";
+    const usesChromeAI = provider === "chrome";
     apiKeySection.hidden = !needsKey;
     baseUrlSection.hidden = !needsEndpoint;
+    modelSection.hidden = usesChromeAI;
+    providerNote.hidden = !usesChromeAI;
+    providerNote.textContent = usesChromeAI
+      ? "Runs Gemini Nano on-device in supported Chrome 138+ desktop builds. No API key; Chrome may download the model on first use."
+      : "";
   }
 
   aiProvider.addEventListener("change", updateProviderFields);

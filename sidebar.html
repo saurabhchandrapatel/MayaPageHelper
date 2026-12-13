@@ -29,6 +29,32 @@
       </div>
     </div>
 
+    <section id="contextTools" class="context-tools" aria-label="Page context">
+      <div class="context-tools__top">
+        <div class="context-modes" role="group" aria-label="Choose what the assistant can use">
+          <button id="pageContextBtn" class="context-mode is-active" type="button" aria-pressed="true">This page</button>
+          <button id="selectionContextBtn" class="context-mode" type="button" aria-pressed="false">Selected text</button>
+        </div>
+        <button id="reviewContextBtn" class="review-context-btn" type="button" aria-expanded="false">Review text</button>
+      </div>
+      <p id="contextStatus" class="context-status" aria-live="polite">Only text from this page will be used.</p>
+    </section>
+
+    <section id="contextPreview" class="context-preview" aria-label="Context preview" hidden>
+      <div class="context-preview__header">
+        <div>
+          <strong id="contextPreviewTitle">Page text</strong>
+          <span id="contextPreviewCount"></span>
+        </div>
+      </div>
+      <pre id="contextPreviewText"></pre>
+      <p id="contextTruncationNotice" class="context-truncation" hidden>Only the first 10,000 characters will be sent.</p>
+      <div class="context-preview__actions">
+        <button id="cancelContextPreview" type="button">Cancel</button>
+        <button id="useContextPreview" type="button" disabled>Use this text</button>
+      </div>
+    </section>
+
     <!-- CHAT BODY -->
     <div id="chatContainer">
       <div class="message bot">
@@ -72,6 +98,7 @@
   </div>
 
 
+  <script src="ai-utils.js"></script>
   <script src="sidebar.js"></script>
 </body>
 </html>

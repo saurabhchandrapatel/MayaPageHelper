@@ -5,6 +5,28 @@ document.addEventListener('DOMContentLoaded', () => {
   const status = document.getElementById('status');
   const baseUrl = document.getElementById('baseUrl');
   const model = document.getElementById('model');
+  const apiKeyLabel = document.querySelector('label[for="apiKey"]');
+  const baseUrlLabel = document.querySelector('label[for="baseUrl"]');
+  const modelLabel = document.querySelector('label[for="model"]');
+  const providerNote = document.getElementById('providerNote');
+
+  function updateProviderFields() {
+    const usesChromeAI = provider.value === 'chrome';
+    const needsKey = provider.value === 'openai' || provider.value === 'gemini';
+    const needsEndpoint = provider.value === 'ollama' || provider.value === 'custom';
+    apiKeyLabel.hidden = !needsKey;
+    apiKey.hidden = !needsKey;
+    baseUrlLabel.hidden = !needsEndpoint;
+    baseUrl.hidden = !needsEndpoint;
+    modelLabel.hidden = usesChromeAI;
+    model.hidden = usesChromeAI;
+    providerNote.hidden = !usesChromeAI;
+    providerNote.textContent = usesChromeAI
+      ? "Runs Gemini Nano on-device in supported Chrome 138+ desktop builds. No API key; Chrome may download the model on first use."
+      : "";
+  }
+
+  provider.addEventListener('change', updateProviderFields);
 
 
   // Load settings
@@ -13,6 +35,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (result.apiKey) apiKey.value = result.apiKey;
     if (result.baseUrl) baseUrl.value = result.baseUrl;
     if (result.model) model.value = result.model;
+    updateProviderFields();
   });
 
   // Save settings

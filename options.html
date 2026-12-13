@@ -12,9 +12,11 @@
   <select id="provider">
     <option value="openai">ChatGPT (OpenAI)</option>
     <option value="gemini">Gemini (Google)</option>
+    <option value="chrome">Chrome built-in AI (Gemini Nano)</option>
     <option value="ollama">Ollama (Local)</option>
     <option value="custom">Custom (OpenAI-compatible)</option>
   </select>
+  <p id="providerNote" hidden></p>
 
   <label for="apiKey">API Key:</label>
   <input type="password" id="apiKey" placeholder="Enter your API key" />

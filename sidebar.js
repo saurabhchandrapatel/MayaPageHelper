@@ -3,7 +3,68 @@ const sendBtn = document.getElementById("sendBtn");
 const userInput = document.getElementById("userInput");
 const closeBtn = document.getElementById("closeBtn");
 const settingsBtn = document.getElementById("settingsBtn");
-const quickReplyBtns = document.querySelectorAll(".quick-reply-btn");
+const pageContextBtn = document.getElementById("pageContextBtn");
+const selectionContextBtn = document.getElementById("selectionContextBtn");
+const reviewContextBtn = document.getElementById("reviewContextBtn");
+const contextStatus = document.getElementById("contextStatus");
+const contextPreview = document.getElementById("contextPreview");
+const contextPreviewTitle = document.getElementById("contextPreviewTitle");
+const contextPreviewCount = document.getElementById("contextPreviewCount");
+const contextPreviewText = document.getElementById("contextPreviewText");
+const contextTruncationNotice = document.getElementById("contextTruncationNotice");
+const cancelContextPreview = document.getElementById("cancelContextPreview");
+const useContextPreview = document.getElementById("useContextPreview");
+let contextMode = "page";
+let contextSnapshot = null;
+let pendingRetry = null;
+let pendingRetryButton = null;
+let selectedProvider = "gemini";
+let chromeAISessionPromise = null;
+let chromeAIQueue = Promise.resolve();
+
+chrome.storage.local.get(["provider"], ({ provider }) => {
+  selectedProvider = MayaAIUtils.normalizeProvider(provider);
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.provider) {
+    selectedProvider = MayaAIUtils.normalizeProvider(changes.provider.newValue);
+  }
+});
+
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.type !== "RUN_CHROME_AI_PROMPT" ||
+      sender.id !== chrome.runtime.id ||
+      selectedProvider !== "chrome") return;
+  if (typeof request.prompt !== "string" || !request.prompt.trim()) {
+    sendResponse({ error: "No prompt was provided to Chrome's on-device AI." });
+    return;
+  }
+
+  const task = chromeAIQueue.then(async () => {
+    const activeSessionPromise = chromeAISessionPromise || getChromeAISession();
+    const state = await activeSessionPromise;
+    if (state.error) {
+      if (chromeAISessionPromise === activeSessionPromise) chromeAISessionPromise = null;
+      throw state.error;
+    }
+
+    try {
+      return await state.session.prompt(request.prompt);
+    } finally {
+      try {
+        state.session.destroy();
+      } finally {
+        if (chromeAISessionPromise === activeSessionPromise) chromeAISessionPromise = null;
+      }
+    }
+  });
+  chromeAIQueue = task.then(() => undefined, () => undefined);
+  task.then(
+    (result) => sendResponse({ result }),
+    (error) => sendResponse({ error: error.message })
+  );
+  return true;
+});
 
 // Close sidebar functionality
 closeBtn.addEventListener("click", () => {
@@ -19,6 +80,59 @@ window.addEventListener("message", (event) => {
 settingsBtn.addEventListener("click", () => {
   chrome.runtime.openOptionsPage();
 });
+
+pageContextBtn.addEventListener("click", () => setContextMode("page"));
+selectionContextBtn.addEventListener("click", () => setContextMode("selection"));
+reviewContextBtn.addEventListener("click", reviewCurrentContext);
+cancelContextPreview.addEventListener("click", () => closeContextPreview(true));
+useContextPreview.addEventListener("click", () => closeContextPreview(false));
+
+function setContextMode(mode) {
+  clearPendingRetry();
+  contextPreviewRequest++;
+  contextMode = mode;
+  contextSnapshot = null;
+  contextPreview.hidden = true;
+  contextPreviewText.textContent = "";
+  contextPreviewCount.textContent = "";
+  contextTruncationNotice.hidden = true;
+  useContextPreview.disabled = true;
+  reviewContextBtn.textContent = "Review text";
+  reviewContextBtn.setAttribute("aria-expanded", "false");
+  pageContextBtn.classList.toggle("is-active", mode === "page");
+  selectionContextBtn.classList.toggle("is-active", mode === "selection");
+  pageContextBtn.setAttribute("aria-pressed", String(mode === "page"));
+  selectionContextBtn.setAttribute("aria-pressed", String(mode === "selection"));
+  contextStatus.textContent = mode === "page"
+    ? "Only text from this page will be used."
+    : "Only your selected text will be used.";
+}
+
+function closeContextPreview(cancel) {
+  contextPreviewRequest++;
+  if (cancel) {
+    contextSnapshot = null;
+    clearPendingRetry();
+    contextPreviewText.textContent = "";
+    contextPreviewCount.textContent = "";
+    contextTruncationNotice.hidden = true;
+    contextStatus.textContent = contextMode === "page"
+      ? "Only text from this page will be used."
+      : "Only your selected text will be used.";
+  } else if (contextSnapshot) {
+    contextStatus.textContent = "Reviewed text is ready for your next question.";
+  }
+  contextPreview.hidden = true;
+  reviewContextBtn.textContent = "Review text";
+  reviewContextBtn.setAttribute("aria-expanded", "false");
+  useContextPreview.disabled = true;
+}
+
+function clearPendingRetry() {
+  pendingRetry = null;
+  pendingRetryButton?.remove();
+  pendingRetryButton = null;
+}
 
 // Send message functionality
 sendBtn.addEventListener("click", sendMessage);
@@ -41,16 +155,6 @@ userInput.addEventListener('input', function() {
 });
 
 
-quickReplyBtns.forEach(btn => {
-  btn.addEventListener('click', function() {
-    const text = this.textContent;
-    appendMessage(text, 'user');
-    document.querySelector('.quick-reply-container').style.display = 'none';
-    showTyping();
-    askAboutPage(text); // Send quick reply as page-context question
-  });
-});
-
 function appendMessage(text, sender) {
   const div = document.createElement("div");
   div.className = `message ${sender}`;
@@ -59,17 +163,78 @@ function appendMessage(text, sender) {
   chatContainer.scrollTop = chatContainer.scrollHeight;
 }
 
-// function appendMessage(text, sender){
-//   const div=document.createElement("div");
-//   div.className=`message ${sender}`;
-//   div.textContent=text; // safe default (see note above for Markdown)
-//   chatContainer.appendChild(div);
-//   chatContainer.scrollTop=chatContainer.scrollHeight;
-// }
+function appendGroundedResponse(result) {
+  if (!result || typeof result !== "object" || typeof result.answer !== "string") {
+    appendMessage(typeof result === "string" ? result : "No response from AI.", "bot");
+    return;
+  }
+
+  const message = document.createElement("div");
+  message.className = "message bot";
+  const answer = document.createElement("p");
+  answer.textContent = result.answer;
+  message.appendChild(answer);
+
+  if (Array.isArray(result.sources) && result.sources.length > 0) {
+    const heading = document.createElement("strong");
+    heading.className = "source-heading";
+    heading.textContent = "From the provided text";
+    message.appendChild(heading);
+    result.sources.forEach((source) => {
+      if (typeof source !== "string") return;
+      const quote = document.createElement("blockquote");
+      quote.className = "source-quote";
+      quote.textContent = `“${source}”`;
+      message.appendChild(quote);
+    });
+  } else {
+    const note = document.createElement("p");
+    note.className = "source-note";
+    note.textContent = "This answer could not be grounded in the provided text: no matching excerpt was found.";
+    message.appendChild(note);
+  }
+
+  chatContainer.appendChild(message);
+  chatContainer.scrollTop = chatContainer.scrollHeight;
+}
+
+function showRetryableError(error, question, snapshot) {
+  const message = document.createElement("div");
+  message.className = "message bot";
+  const explanation = document.createElement("p");
+  explanation.textContent = error;
+  const retryButton = document.createElement("button");
+  retryButton.className = "retry-button";
+  retryButton.type = "button";
+  retryButton.textContent = "Retry";
+  retryButton.addEventListener("click", () => {
+    if (!pendingRetry) return;
+    const retry = pendingRetry;
+    clearPendingRetry();
+    askAboutPage(retry.question, retry.snapshot);
+  });
+  message.append(explanation, retryButton);
+  chatContainer.appendChild(message);
+  chatContainer.scrollTop = chatContainer.scrollHeight;
+
+  pendingRetry = { question, snapshot };
+  pendingRetryButton = retryButton;
+  contextSnapshot = snapshot;
+  contextPreview.hidden = false;
+  contextPreviewTitle.textContent = snapshot.mode === "page" ? "Page text" : "Selected text";
+  contextPreviewCount.textContent = `${snapshot.text.length.toLocaleString()} characters`;
+  contextPreviewText.textContent = snapshot.text;
+  contextTruncationNotice.hidden = !snapshot.truncated;
+  reviewContextBtn.textContent = "Hide preview";
+  reviewContextBtn.setAttribute("aria-expanded", "true");
+  useContextPreview.disabled = false;
+  contextStatus.textContent = "Request failed. Reviewed text is available for retry or cancel.";
+}
 
 let typingIndicator;
 
 function showTyping() {
+  sendBtn.disabled = true;
   typingIndicator = document.createElement("div");
   typingIndicator.className = "message bot typing";
   typingIndicator.innerHTML = "🤖 Thinking...";
@@ -80,6 +245,49 @@ function showTyping() {
 function hideTyping() {
   if (typingIndicator) typingIndicator.remove();
   typingIndicator = null;
+  sendBtn.disabled = false;
+}
+
+function getChromeAISession() {
+  if (!chromeAISessionPromise) {
+    chromeAISessionPromise = createChromeAISession().then(
+      (session) => ({ session }),
+      (error) => ({ error })
+    );
+  }
+  return chromeAISessionPromise;
+}
+
+async function createChromeAISession() {
+  const languageModel = globalThis.LanguageModel;
+  if (!languageModel || typeof languageModel.availability !== "function" ||
+      typeof languageModel.create !== "function") {
+    throw new Error("Chrome's Prompt API isn't available here. Use Chrome 138+ on a supported desktop device.");
+  }
+
+  const availability = await languageModel.availability();
+  if (availability === "unavailable") {
+    throw new Error("Gemini Nano isn't available on this Chrome/device configuration. Check Chrome's on-device AI requirements.");
+  }
+  if (availability === "downloadable" || availability === "downloading") {
+    contextStatus.textContent = "Chrome is preparing its on-device AI model. The first download may take a while.";
+  }
+
+  return languageModel.create({
+    monitor(monitor) {
+      monitor.addEventListener("downloadprogress", (event) => {
+        const progress = Math.round(event.loaded * 100);
+        contextStatus.textContent = `Downloading Chrome's on-device model: ${progress}%`;
+      });
+    }
+  });
+}
+
+function discardChromeAISession() {
+  const sessionPromise = chromeAISessionPromise;
+  chromeAISessionPromise = null;
+  if (!sessionPromise) return;
+  sessionPromise.then((state) => state.session?.destroy());
 }
 
 function sendMessage() {
@@ -162,204 +370,132 @@ attachmentBtns.forEach(btn => {
   });
 });
 
-// In your content script
-function getPageContext() {
-  // Get the main content of the page
-  // This is a simple implementation - you might need to customize this
-  // to better target the main content of different websites
-  const mainContent = document.body.innerText.substring(0, 10000); // Limit to 10K chars
-  
-  chrome.runtime.sendMessage(
-    { 
-      type: "GET_PAGE_CONTEXT", 
-      pageContent: mainContent 
-    },
-    response => {
-      if (response && response.suggestions && response.suggestions.length > 0) {
-        displaySuggestions(response.suggestions);
-      } else if (response && response.error) {
-        console.error("Error getting suggestions:", response.error);
-      }
-    }
-  );
-}
-
-function displaySuggestions(suggestions) {
-  // Implement UI to display the suggestions
-  // This will depend on your extension's UI design
-  console.log("Suggestions to display:", suggestions);
-  
-  // Example: Create a floating suggestions panel
-  const panel = document.createElement('div');
-  panel.className = 'quick-reply-suggestions';
-  panel.style.cssText = 'position:fixed; bottom:20px; right:20px; background:white; border:1px solid #ccc; border-radius:8px; padding:10px; z-index:10000; box-shadow:0 2px 10px rgba(0,0,0,0.2);';
-  
-  const header = document.createElement('div');
-  header.textContent = 'Quick Reply Suggestions';
-  header.style.cssText = 'font-weight:bold; margin-bottom:10px; padding-bottom:5px; border-bottom:1px solid #eee;';
-  panel.appendChild(header);
-  
-  suggestions.forEach(suggestion => {
-    const btn = document.createElement('button');
-    btn.textContent = suggestion;
-    btn.style.cssText = 'display:block; width:100%; text-align:left; margin:5px 0; padding:8px; border:none; background:#f5f5f5; border-radius:4px; cursor:pointer;';
-    btn.onclick = () => {
-      // Copy to clipboard or insert into active input field
-      navigator.clipboard.writeText(suggestion)
-        .then(() => {
-          btn.style.background = '#e6f7e6';
-          setTimeout(() => { btn.style.background = '#f5f5f5'; }, 500);
-        });
-    };
-    panel.appendChild(btn);
-  });
-  
-  const closeBtn = document.createElement('button');
-  closeBtn.textContent = '✕';
-  closeBtn.style.cssText = 'position:absolute; top:5px; right:5px; border:none; background:none; cursor:pointer;';
-  closeBtn.onclick = () => panel.remove();
-  panel.appendChild(closeBtn);
-  
-  document.body.appendChild(panel);
-}
-
-async function askAboutPage(question){
-  if (typingIndicator) hideTyping();
-  showTyping();
-  try{
-    const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
-    if(!tab?.id) throw new Error("No active tab");
-    chrome.tabs.sendMessage(tab.id,{type:"GET_PAGE_CONTEXT"},(response)=>{
-      if (chrome.runtime.lastError){
-        hideTyping();
-        appendMessage("I couldn't read this page. Try reloading or check permissions.", "bot");
-        console.error(chrome.runtime.lastError);
+function sendTabMessage(tabId) {
+  return new Promise((resolve, reject) => {
+    chrome.tabs.sendMessage(tabId, { type: "GET_PAGE_CONTEXT" }, (response) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
         return;
       }
-      const pageContext=response?.context||"";
-      const prompt=`Webpage content:\n${pageContext}\n\nUser question:\n${question}`;
-      chrome.runtime.sendMessage({type:"RUN_AI_ACTION",action:"ask",text:prompt},(res)=>{
-        hideTyping();
-        appendMessage(res?.result||"No response","bot");
-      });
+      resolve(response || {});
     });
-  }catch(e){
-    hideTyping();
-    appendMessage(`❌ ${e.message}`,"bot");
-  }
+  });
 }
 
-// Update your generateSuggestedQuestions function
- async function generateSuggestedQuestions() {
-  console.log("Generating suggested questions based on page context");
+async function getActivePageContext() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id) throw new Error("No active page is available.");
 
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    console.log("Active tab for suggestions:", tab);
-    if (!tab || !tab.id) {
-      console.error("No active tab found");
-      return;
+    return await sendTabMessage(tab.id);
+  } catch (_) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ["content.js"]
+      });
+      return await sendTabMessage(tab.id);
+    } catch (error) {
+      throw new Error("This page doesn't allow Maya Page Helper to read its text. Try a regular webpage.");
     }
-
-    // First check if content script is ready
-    checkContentScriptStatus(tab.id, (isReady) => {
-      if (!isReady) {
-        console.log("Content script not ready, injecting it now");
-        injectContentScript(tab.id, () => {
-          // Try again after injection
-          setTimeout(() => getPageContextFromTab(tab.id), 500);
-        });
-      } else {
-        getPageContextFromTab(tab.id);
-      }
-    });
-  } catch (error) {
-    console.error("Error in generateSuggestedQuestions:", error);
   }
 }
 
-// Check if content script is ready
-function checkContentScriptStatus(tabId, callback) {
-  chrome.tabs.sendMessage(tabId, { type: "PING" }, response => {
-    const isReady = !chrome.runtime.lastError && response && response.status === "ready";
-    callback(isReady);
-  });
+async function loadContextSnapshot() {
+  const page = await getActivePageContext();
+  return MayaAIUtils.createContextSnapshot(page, contextMode);
 }
 
-// Inject content script if not already present
-function injectContentScript(tabId, callback) {
-  chrome.scripting.executeScript({
-    target: { tabId: tabId },
-    files: ["content.js"]
-  }).then(() => {
-    console.log("Content script injected successfully");
-    callback();
-  }).catch(err => {
-    console.error("Error injecting content script:", err);
-  });
+let contextPreviewRequest = 0;
+
+async function reviewCurrentContext() {
+  if (!contextPreview.hidden) {
+    closeContextPreview(false);
+    return;
+  }
+
+  const requestId = ++contextPreviewRequest;
+  contextPreview.hidden = false;
+  contextPreviewText.textContent = "Reading page text…";
+  contextPreviewTitle.textContent = contextMode === "page" ? "Page text" : "Selected text";
+  contextPreviewCount.textContent = "";
+  contextTruncationNotice.hidden = true;
+  useContextPreview.disabled = true;
+  reviewContextBtn.textContent = "Hide preview";
+  reviewContextBtn.setAttribute("aria-expanded", "true");
+
+  try {
+    const snapshot = await loadContextSnapshot();
+    if (requestId !== contextPreviewRequest) return;
+    contextSnapshot = snapshot;
+    contextPreviewText.textContent = snapshot.text;
+    contextPreviewCount.textContent = `${snapshot.text.length.toLocaleString()} characters`;
+    contextTruncationNotice.hidden = !snapshot.truncated;
+    useContextPreview.disabled = false;
+    contextStatus.textContent = "Review the exact text that will be sent with your next question.";
+  } catch (error) {
+    if (requestId !== contextPreviewRequest) return;
+    contextSnapshot = null;
+    contextPreviewText.textContent = error.message;
+    useContextPreview.disabled = true;
+    contextStatus.textContent = "Context preview unavailable.";
+  }
 }
 
-// Get page context once we know content script is ready
-function getPageContextFromTab(tabId) {
-  chrome.tabs.sendMessage(tabId, { type: "GET_PAGE_CONTEXT" }, (response) => {
-    if (chrome.runtime.lastError) {
-      console.error("Error getting page context:", chrome.runtime.lastError);
-      showQuickReplies(["Tell me about this page", "What's the main point here?", "Summarize this content"]);
-      return;
-    }
-    
-    const pageContext = response?.context || "";
-    if (!pageContext) {
-      console.log("No page context received, using fallback suggestions");
-      showQuickReplies(["Tell me about this page", "What's the main point here?", "Summarize this content"]);
-      return;
-    }
+async function askAboutPage(question, retrySnapshot = null) {
+  const chromeSessionWarmup = selectedProvider === "chrome" ? getChromeAISession() : null;
+  if (typingIndicator) hideTyping();
+  showTyping();
 
-    // Send to background.js for suggested questions
-    chrome.runtime.sendMessage(
-      { type: "GET_PAGE_CONTEXT", pageContent: pageContext },
-      (response) => {
-        if (chrome.runtime.lastError) {
-          console.error("Error getting suggestions from background:", chrome.runtime.lastError);
-          showQuickReplies(["Tell me about this page", "What's the main point here?", "Summarize this content"]);
+  try {
+    const reviewedSnapshot = retrySnapshot ||
+      (contextSnapshot && contextSnapshot.mode === contextMode ? contextSnapshot : null);
+    clearPendingRetry();
+    contextPreviewRequest++;
+    contextSnapshot = null;
+    contextPreview.hidden = true;
+    reviewContextBtn.textContent = "Review text";
+    reviewContextBtn.setAttribute("aria-expanded", "false");
+    contextPreviewText.textContent = "";
+    contextPreviewCount.textContent = "";
+    contextTruncationNotice.hidden = true;
+    useContextPreview.disabled = true;
+
+    const snapshot = reviewedSnapshot
+      ? reviewedSnapshot
+      : await loadContextSnapshot();
+    contextStatus.textContent = contextMode === "page"
+      ? "Only text from this page will be used."
+      : "Only your selected text will be used.";
+
+    chrome.runtime.sendMessage({
+      type: "RUN_AI_ACTION",
+      action: "ask_with_sources",
+      text: question,
+      context: snapshot.text
+    }, (response) => {
+      const runtimeError = chrome.runtime.lastError;
+      hideTyping();
+      if (runtimeError) {
+        showRetryableError(`❌ ${runtimeError.message}`, question, snapshot);
+        return;
+      }
+      if (typeof response?.result === "string" && response.result.startsWith("❌")) {
+        if (response.result.startsWith("❌ Keep your question")) {
+          appendMessage(response.result, "bot");
+          userInput.value = question;
+          userInput.focus();
           return;
         }
-        
-        if (response && response.suggestions && response.suggestions.length > 0) {
-          showQuickReplies(response.suggestions);
-        } else {
-          // Fallback to the old method
-          chrome.runtime.sendMessage(
-            { type: "RUN_AI_ACTION", action: "suggest_questions", text: pageContext },
-            (res) => {
-              const questions = parseQuestions(res?.result);
-              if (questions?.length) {
-                showQuickReplies(questions);
-              } else {
-                showQuickReplies(["Tell me about this page", "What's the main point here?", "Summarize this content"]);
-              }
-            }
-          );
-        }
+        showRetryableError(response.result, question, snapshot);
+        return;
       }
-    );
-  });
-}
-
-
-// Parse JSON or fallback
-function parseQuestions(result) {
-  if (!result) return [];
-
-  // 1️⃣ Remove code block markers ``` and any language hints
-  let cleaned = result.replace(/```json|```/g, "").trim();
-
-  // 2️⃣ Try parsing as JSON
-  try {
-    return JSON.parse(cleaned);
-  } catch (e) {
-    // fallback: split by newlines and remove empty lines
-    return cleaned.split('\n').map(q => q.trim()).filter(q => q);
+      appendGroundedResponse(response?.result);
+    });
+  } catch (error) {
+    hideTyping();
+    if (chromeSessionWarmup) discardChromeAISession();
+    appendMessage(`❌ ${error.message}`, "bot");
   }
 }
 
@@ -375,8 +511,8 @@ function showQuickReplies(options) {
     btn.textContent = option;
     btn.addEventListener('click', () => {
       appendMessage(option, 'user');
-      container.style.display = 'none';
-      askAboutPage(option); // Send question
+      document.getElementById("quickReplyContainer").hidden = true;
+      askAboutPage(option);
     });
     container.appendChild(btn);
   });
@@ -398,5 +534,9 @@ function showQuickReplies(options) {
 // };
 
 window.addEventListener('DOMContentLoaded', () => {
-  generateSuggestedQuestions();
+  showQuickReplies([
+    "Summarize this text",
+    "Explain the main idea",
+    "Give me the key points"
+  ]);
 });

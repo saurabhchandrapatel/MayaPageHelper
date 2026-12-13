@@ -18,9 +18,75 @@ test("all implemented actions build non-empty prompts", () => {
   }
 });
 
+test("grounded prompt requires exact quotes from supplied text", () => {
+  const prompt = utils.buildGroundedPrompt("What is the key idea?", "The page says learning takes practice.");
+  assert.match(prompt, /exact, contiguous quotes/);
+  assert.match(prompt, /sourceText/);
+});
+
+test("context snapshots respect the selected mode and truncation state", () => {
+  assert.deepEqual(
+    utils.createContextSnapshot({
+      context: "Entire page",
+      selection: "A selected passage",
+      selectionTruncated: true
+    }, "selection"),
+    { mode: "selection", text: "A selected passage", truncated: true }
+  );
+  assert.throws(
+    () => utils.createContextSnapshot({ context: "Page text", selection: "" }, "selection"),
+    /Select text on the page/
+  );
+});
+
+test("grounded response only keeps exact source excerpts", () => {
+  const result = utils.parseGroundedResponse(
+    JSON.stringify({
+      answer: "Practice improves learning.",
+      sources: [
+        "learning takes practice",
+        "practice improves memory",
+        "The page says learning takes practice.",
+        "learning takes practice"
+      ]
+    }),
+    "The page says learning takes practice."
+  );
+  assert.deepEqual(result, {
+    answer: "Practice improves learning.",
+    sources: ["learning takes practice", "The page says learning takes practice."],
+    grounded: true
+  });
+});
+
+test("invalid or unmatched source excerpts are not presented as evidence", () => {
+  const result = utils.parseGroundedResponse(
+    '{"answer":"A helpful answer","sources":["Invented citation"]}',
+    "Actual page text."
+  );
+  assert.deepEqual(result, {
+    answer: "A helpful answer",
+    sources: [],
+    grounded: false
+  });
+});
+
+test("grounded responses show no more than three unique exact excerpts", () => {
+  const context = "Alpha quote. Beta quote. Gamma quote. Delta quote.";
+  const result = utils.parseGroundedResponse(
+    JSON.stringify({
+      answer: "The text contains four statements.",
+      sources: ["Alpha quote.", "Beta quote.", "Gamma quote.", "Delta quote."]
+    }),
+    context
+  );
+  assert.deepEqual(result.sources, ["Alpha quote.", "Beta quote.", "Gamma quote."]);
+});
+
 test("unknown provider is normalized to Gemini", () => {
   assert.equal(utils.normalizeProvider("unknown"), "gemini");
   assert.equal(utils.normalizeProvider("ollama"), "ollama");
+  assert.equal(utils.normalizeProvider("chrome"), "chrome");
 });
 
 test("suggestion parser accepts JSON and rejects unsafe lengths", () => {

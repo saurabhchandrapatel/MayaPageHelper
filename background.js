@@ -7,12 +7,24 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   
   if (request.type === "RUN_AI_ACTION") {
     // Validate input
-    if (!request.action || !request.text || request.text.length > 50000) {
+    if (typeof request.action !== "string" ||
+        typeof request.text !== "string" ||
+        !request.text.trim() ||
+        request.text.length > 50000) {
       sendResponse({ result: '❌ Invalid input provided.' });
       return;
     }
+    if (request.action === "ask_with_sources" && request.text.length > 5000) {
+      sendResponse({ result: "❌ Keep your question under 5,000 characters." });
+      return;
+    }
+    if (request.action === "ask_with_sources" &&
+        (typeof request.context !== "string" || !request.context.trim() || request.context.length > 10000)) {
+      sendResponse({ result: "❌ Choose readable page text or select text before asking." });
+      return;
+    }
     
-    handleAction(request.action, request.text)
+    handleAction(request.action, request.text, request.context)
       .then(result => {
         sendResponse({ result });
       })
@@ -21,21 +33,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       });
     return true; // keep channel open for async
   } 
-  // Add this new handler
-  if (request.type === "GET_PAGE_CONTEXT") {
-    generateReplySuggestions(request.pageContent)
-      .then(suggestions => {
-        sendResponse({ suggestions });
-      })
-      .catch(err => {
-        sendResponse({ suggestions: [], error: err.message });
-      });
-    return true; // keep channel open for async
-  }
-
 });
 
-async function handleAction(action, text) {
+async function handleAction(action, text, context) {
 
   // Load user configuration from storage (use local for security)
   const storage = await new Promise(resolve =>
@@ -53,21 +53,43 @@ async function handleAction(action, text) {
   if (action === "voice" && !features.voice) return "❌ Voice feature not enabled.";
   
   // Build prompt
-  const prompt = MayaUtils.buildPrompt(action, text);
+  const prompt = action === "ask_with_sources"
+    ? MayaUtils.buildGroundedPrompt(text, context)
+    : MayaUtils.buildPrompt(action, text);
 
 
   
   try {
     // Use the callLLM function with appropriate parameters
     const result = await callLLM(provider, apiKey, prompt, 0.7, 500, storage);
-    return result;
+    return action === "ask_with_sources"
+      ? MayaUtils.parseGroundedResponse(result, context)
+      : result;
   } catch (e) {
     return `❌ ${e.message}`;
   }
 }
 
+function promptWithChromeAI(prompt) {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage({ type: "RUN_CHROME_AI_PROMPT", prompt }, (response) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error("Open the Maya chat panel to use Chrome's on-device AI."));
+        return;
+      }
+      if (response?.error) {
+        reject(new Error(response.error));
+        return;
+      }
+      if (typeof response?.result !== "string") {
+        reject(new Error("Chrome's on-device AI did not return a response."));
+        return;
+      }
+      resolve(response.result);
+    });
+  });
+}
 
- 
 
 /**
  * Generic function to call LLM APIs
@@ -105,7 +127,10 @@ async function callLLM(provider, apiKey, prompt, temperature = 0.7, maxTokens = 
     
     let result = "No response";
 
-    if (provider === "gemini") {
+    if (provider === "chrome") {
+      result = await promptWithChromeAI(prompt);
+    }
+    else if (provider === "gemini") {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 30000);
       try {
@@ -234,55 +259,6 @@ async function callLLM(provider, apiKey, prompt, temperature = 0.7, maxTokens = 
 
   } catch (e) {
     throw new Error(`Error calling ${provider}: ${e.message}`);
-  }
-}
-
-
-/**
- * Generate quick reply suggestions based on page content
- */
-async function generateReplySuggestions(pageContent) {
-  
-  // Load user configuration
-  const storage = await new Promise(resolve =>
-    chrome.storage.local.get(["provider", "apiKey", "features", "baseUrl", "model"], resolve)
-  );
-  const provider = MayaUtils.normalizeProvider(storage.provider);
-  const apiKey = storage.apiKey || "";
-  
-  // Create a prompt for generating reply suggestions
-  const prompt = `
-Based on the following content, generate 3-5 short, helpful reply suggestions that a user might want to use in a conversation about this topic. 
-Each suggestion should be concise (under 140 characters) and ready to use.
-Return ONLY a JSON array of strings with no additional text.
-
-Content:
-${pageContent.substring(0, 5000)}
-`;
-
-  try {
-    const result = await callLLM(provider, apiKey, prompt, 0.7, 300, storage);
-    
-    // Try to parse the result as JSON
-    try {
-      // Handle cases where the model might add explanatory text before/after the JSON
-      const jsonMatch = result.match(/\[[\s\S]*\]/);
-      if (jsonMatch) {
-        const suggestions = JSON.parse(jsonMatch[0]);
-        return Array.isArray(suggestions) ? suggestions : [];
-      }
-      return [];
-    } catch (parseError) {
-      // Fallback: try to extract suggestions line by line if JSON parsing fails
-      return result
-        .split('\n')
-        .filter(line => line.trim().startsWith('"') || line.trim().startsWith('-'))
-        .map(line => line.replace(/^["-]\s*/, '').replace(/"[,.]?$/, ''))
-        .filter(line => line.length > 0 && line.length < 140)
-        .slice(0, 5);
-    }
-  } catch (e) {
-    throw new Error(`Failed to generate suggestions: ${e.message}`);
   }
 }
 

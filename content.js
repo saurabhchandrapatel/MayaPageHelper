@@ -1,6 +1,7 @@
 // content.js — Lightweight, safer rewrite with voice playback controls
 (() => {
   let selectedText = "";
+  let lastSelectedText = "";
   let ui = null;
   let lastRange = null;
   let rafId = null;
@@ -75,10 +76,20 @@
   
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse)=>{
-  if (msg.type==="PING") { sendResponse({status:"ready"}); return true; }
-    if (msg.type==="GET_PAGE_CONTEXT") {
-      const text = document.body?.innerText || "";
-      sendResponse({ context: text.slice(0, 10000) });
+    if (msg.type === "PING") {
+      sendResponse({ status: "ready" });
+      return true;
+    }
+    if (msg.type === "GET_PAGE_CONTEXT") {
+      const pageText = document.body?.innerText || "";
+      const currentSelection = window.getSelection()?.toString().trim() || "";
+      const selection = currentSelection || lastSelectedText;
+      sendResponse({
+        context: pageText.slice(0, 10000),
+        selection: selection.slice(0, 10000),
+        pageTruncated: pageText.length > 10000,
+        selectionTruncated: selection.length > 10000
+      });
       return true;
     }
   });
@@ -99,9 +110,12 @@
     const text = sel.toString().trim();
     if (text.length > 10000) {
       removeToolbar();
+      selectedText = "";
+      lastSelectedText = "";
       return;
     }
     selectedText = text;
+    lastSelectedText = text;
     const rect = sel.getRangeAt(0).getBoundingClientRect();
     showToolbar(rect);
   }
