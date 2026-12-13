@@ -39,6 +39,14 @@
       <label for="model">Model</label>
       <input type="text" id="model" placeholder="Provider-specific model name" />
     </div>
+    <div class="section ollama-model-picker" id="ollamaModelPicker" hidden>
+      <label for="ollamaModelSelect">Installed Ollama models</label>
+      <select id="ollamaModelSelect" disabled>
+        <option value="">Refresh to load models</option>
+      </select>
+      <button id="refreshOllamaModels" class="secondary-button" type="button">Refresh models</button>
+      <p id="ollamaModelStatus" role="status" aria-live="polite"></p>
+    </div>
     <div class="section">
       <label for="actions">Features</label>
       <div class="checkbox-group">
@@ -49,7 +57,10 @@
     </div>
     <button id="saveConfig">Save Configuration</button>
     <p id="saveStatus" class="save-status" role="status" aria-live="polite"></p>
+    <p class="settings-hint">Changes save automatically. For a larger editor, <button id="openOptions" type="button">open full settings</button>.</p>
     </main>
+    <script src="ai-utils.js"></script>
+    <script src="ollama-model-picker.js"></script>
     <script src="popup.js"></script>
 </body>
 </html>

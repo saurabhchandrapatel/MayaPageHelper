@@ -75,7 +75,8 @@ async function handleAction(action, text, context) {
   
   try {
     // Use the callLLM function with appropriate parameters
-    const result = await callLLM(provider, apiKey, prompt, 0.7, 500, storage);
+    const temperature = action === "summarize" ? 0.3 : 0.7;
+    const result = await callLLM(provider, apiKey, prompt, temperature, 500, storage);
     return action === "ask_with_sources"
       ? MayaUtils.parseGroundedResponse(result, context)
       : result;
@@ -212,13 +213,13 @@ async function callLLM(provider, apiKey, prompt, temperature = 0.7, maxTokens = 
     else if (provider === "ollama") {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 30000);
-      const baseUrl = (settings.baseUrl || "http://localhost:11434").replace(/\/$/, "");
+      const baseUrl = MayaUtils.normalizeOllamaBaseUrl(settings.baseUrl);
       try {
         const res = await fetchWithRetry(`${baseUrl}/api/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            model: settings.model || "llama3.2",
+            model: settings.model || MayaUtils.DEFAULT_OLLAMA_MODEL,
             stream: false,
             messages: [{ role: "user", content: prompt }],
             options: { temperature, num_predict: maxTokens }
@@ -226,7 +227,15 @@ async function callLLM(provider, apiKey, prompt, temperature = 0.7, maxTokens = 
           signal: controller.signal
         });
         clearTimeout(timeoutId);
-        if (!res.ok) throw new Error(`Ollama API error: ${res.status} ${res.statusText}`);
+        if (!res.ok) {
+          const responseBody = await res.text();
+          throw new Error(MayaUtils.formatOllamaHttpError(
+            res.status,
+            res.statusText,
+            responseBody,
+            `chrome-extension://${chrome.runtime.id}`
+          ));
+        }
         const data = await res.json();
         result = data?.message?.content || "No response from Ollama";
       } catch (e) {

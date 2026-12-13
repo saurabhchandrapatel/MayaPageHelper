@@ -3,6 +3,9 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.MayaAIUtils = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  const DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434";
+  const DEFAULT_OLLAMA_MODEL = "llama3.2";
+
   function hashText(value) {
     let hash = 0x811c9dc5;
     for (let i = 0; i < value.length; i++) {
@@ -44,7 +47,7 @@
   function buildPrompt(action, text) {
     switch (action) {
       case "summarize":
-        return `Summarize the following text for a student. Make it clear, concise, and easy to understand:\n\n${text}`;
+        return `Summarize the selected text for a student in 1-3 complete sentences (about 25-60 words). Clearly state the main idea and preserve important technical distinctions. Use only facts from the source; do not repeat it verbatim, invent details, or end with an ellipsis. Keep technical terms and symbols accurate. Return only the finished summary.\n\nSource text:\n${text}`;
       case "quiz":
         return `Create 3 practice quiz questions from the following text. Use 4 options per question and clearly mark the correct answer:\n\n${text}`;
       case "voice":
@@ -129,6 +132,97 @@
     return supported.includes(provider) ? provider : "gemini";
   }
 
+  function normalizeOllamaBaseUrl(value) {
+    const input = typeof value === "string" && value.trim()
+      ? value.trim()
+      : DEFAULT_OLLAMA_BASE_URL;
+    const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(input) ? input : `http://${input}`;
+    let url;
+    try {
+      url = new URL(candidate);
+    } catch (_) {
+      throw new Error("Enter a valid Ollama endpoint URL.");
+    }
+
+    if (!["http:", "https:"].includes(url.protocol) ||
+        url.username || url.password || url.search || url.hash) {
+      throw new Error("Use an HTTP(S) Ollama endpoint without credentials or query parameters.");
+    }
+
+    const path = url.pathname.replace(/\/+$/, "");
+    return `${url.origin}${path}`;
+  }
+
+  function formatOllamaHttpError(status, statusText, responseBody = "", extensionOrigin = "") {
+    let detail = "";
+    if (typeof responseBody === "string" && responseBody.trim()) {
+      try {
+        const parsed = JSON.parse(responseBody);
+        detail = typeof parsed?.error === "string"
+          ? parsed.error
+          : typeof parsed?.message === "string"
+            ? parsed.message
+            : responseBody;
+      } catch (_) {
+        detail = responseBody;
+      }
+    }
+    detail = detail.replace(/\s+/g, " ").trim().slice(0, 240);
+
+    const statusLabel = [status, statusText].filter(Boolean).join(" ");
+    let guidance = "";
+    if (status === 403) {
+      guidance = ` For local Ollama, allow this extension origin in OLLAMA_ORIGINS and restart Ollama${extensionOrigin ? ` (origin: ${extensionOrigin})` : ""}. For remote endpoints, check access policy or required authentication. Do not allow all origins with a wildcard.`;
+    } else if (status === 401) {
+      guidance = " Check the endpoint's authentication requirements; the Ollama provider does not send an API key.";
+    }
+
+    return `Ollama API error: ${statusLabel}${detail ? ` — ${detail}` : "."}${guidance}`;
+  }
+
+  async function fetchOllamaModels(baseUrl, fetchImpl = globalThis.fetch) {
+    if (typeof fetchImpl !== "function") {
+      throw new Error("This environment cannot connect to Ollama.");
+    }
+
+    const endpoint = normalizeOllamaBaseUrl(baseUrl);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetchImpl(`${endpoint}/api/tags`, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        const responseBody = await response.text();
+        const extensionId = globalThis.chrome?.runtime?.id;
+        const extensionOrigin = extensionId ? `chrome-extension://${extensionId}` : "";
+        throw new Error(formatOllamaHttpError(
+          response.status,
+          response.statusText,
+          responseBody,
+          extensionOrigin
+        ));
+      }
+
+      const data = await response.json();
+      if (!Array.isArray(data?.models)) {
+        throw new Error("Ollama returned an invalid model list.");
+      }
+
+      return [...new Set(data.models
+        .map((model) => typeof model?.name === "string" ? model.name.trim() : "")
+        .filter(Boolean))];
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        throw new Error("Timed out while connecting to Ollama.");
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
   function getDataUseConsentIdentity(provider, baseUrl = "") {
     const normalizedProvider = normalizeProvider(provider);
     if (normalizedProvider !== "ollama" && normalizedProvider !== "custom") {
@@ -136,7 +230,7 @@
     }
 
     const endpoint = normalizedProvider === "ollama" && !baseUrl
-      ? "http://localhost:11434"
+      ? DEFAULT_OLLAMA_BASE_URL
       : baseUrl;
     try {
       return `${normalizedProvider}|${new URL(endpoint).origin}`;
@@ -158,7 +252,7 @@
     }
 
     const endpoint = normalizedProvider === "ollama" && !baseUrl
-      ? "http://localhost:11434"
+      ? DEFAULT_OLLAMA_BASE_URL
       : baseUrl;
     let target = "the configured endpoint";
     try {
@@ -191,6 +285,11 @@
     createContextSnapshot,
     parseGroundedResponse,
     normalizeProvider,
+    DEFAULT_OLLAMA_BASE_URL,
+    DEFAULT_OLLAMA_MODEL,
+    normalizeOllamaBaseUrl,
+    formatOllamaHttpError,
+    fetchOllamaModels,
     getDataUseConsentIdentity,
     buildDataUseDisclosure,
     escapeHTML

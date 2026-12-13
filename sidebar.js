@@ -46,33 +46,38 @@ dataUseConsentDialog.addEventListener("cancel", (event) => {
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.type !== "RUN_CHROME_AI_PROMPT" ||
-      sender.id !== chrome.runtime.id ||
-      selectedProvider !== "chrome") return;
+      sender.id !== chrome.runtime.id) return;
   if (typeof request.prompt !== "string" || !request.prompt.trim()) {
     sendResponse({ error: "No prompt was provided to Chrome's on-device AI." });
     return;
   }
 
-  const task = chromeAIQueue.then(async () => {
-    const activeSessionPromise = chromeAISessionPromise || getChromeAISession();
-    const state = await activeSessionPromise;
-    if (state.error) {
-      if (chromeAISessionPromise === activeSessionPromise) chromeAISessionPromise = null;
-      throw state.error;
+  getLocalSettings(["provider"]).then(({ provider }) => {
+    if (MayaAIUtils.normalizeProvider(provider) !== "chrome") {
+      throw new Error("Chrome's on-device AI is no longer the selected provider.");
     }
 
-    try {
-      return await state.session.prompt(request.prompt);
-    } finally {
-      try {
-        state.session.destroy();
-      } finally {
+    const task = chromeAIQueue.then(async () => {
+      const activeSessionPromise = chromeAISessionPromise || getChromeAISession();
+      const state = await activeSessionPromise;
+      if (state.error) {
         if (chromeAISessionPromise === activeSessionPromise) chromeAISessionPromise = null;
+        throw state.error;
       }
-    }
-  });
-  chromeAIQueue = task.then(() => undefined, () => undefined);
-  task.then(
+
+      try {
+        return await state.session.prompt(request.prompt);
+      } finally {
+        try {
+          state.session.destroy();
+        } finally {
+          if (chromeAISessionPromise === activeSessionPromise) chromeAISessionPromise = null;
+        }
+      }
+    });
+    chromeAIQueue = task.then(() => undefined, () => undefined);
+    return task;
+  }).then(
     (result) => sendResponse({ result }),
     (error) => sendResponse({ error: error.message })
   );

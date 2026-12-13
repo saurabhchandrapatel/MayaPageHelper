@@ -12,13 +12,59 @@
   let isMuted = false;
 
   const AI_ACTIONS = [
-    { id: "summarize",  label: "🧾 Summarize" },
-    { id: "quiz",       label: "🎯 Quiz" },
-    { id: "voice",      label: "🔊 Voice" },
-    { id: "paraphrase", label: "✍️ Paraphrase" },
-    { id: "explain",    label: "💡 Explain" },
-    { id: "highlight",  label: "🔑 Key Points" },
+    { id: "summarize",  label: "Summarize" },
+    { id: "quiz",       label: "Quiz" },
+    { id: "voice",      label: "Voice" },
+    { id: "paraphrase", label: "Paraphrase" },
+    { id: "explain",    label: "Explain" },
+    { id: "highlight",  label: "Key Points" },
   ];
+
+  const ACTION_ICONS = {
+    summarize: [
+      ["path", { d: "M7 3.75h7l4 4v12.5H7z" }],
+      ["path", { d: "M14 3.75v4h4M9.5 12h6M9.5 15h6" }]
+    ],
+    quiz: [
+      ["rect", { x: "6", y: "4.75", width: "12", height: "15", rx: "2" }],
+      ["path", { d: "M9 4.75v-1h6v1M9 10h1.5v1.5H9zM13 10.75h2.5M9 14h1.5v1.5H9zM13 14.75h2.5" }]
+    ],
+    voice: [
+      ["rect", { x: "9", y: "3.5", width: "6", height: "11", rx: "3" }],
+      ["path", { d: "M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3M9 20h6" }]
+    ],
+    paraphrase: [
+      ["path", { d: "M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4" }]
+    ],
+    explain: [
+      ["circle", { cx: "12", cy: "12", r: "8.25" }],
+      ["path", { d: "M12 11v5" }],
+      ["circle", { cx: "12", cy: "8", r: ".65", fill: "currentColor", stroke: "none" }]
+    ],
+    highlight: [
+      ["path", { d: "M6 6.5h1.5M10 6.5h8M6 12h1.5M10 12h8M6 17.5h1.5M10 17.5h8" }]
+    ]
+  };
+
+  function createActionIcon(actionId) {
+    const namespace = "http://www.w3.org/2000/svg";
+    const icon = document.createElementNS(namespace, "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("width", "16");
+    icon.setAttribute("height", "16");
+    icon.setAttribute("aria-hidden", "true");
+    icon.setAttribute("focusable", "false");
+
+    for (const [tagName, attributes] of ACTION_ICONS[actionId]) {
+      const shape = document.createElementNS(namespace, tagName);
+      for (const [name, value] of Object.entries(attributes)) {
+        shape.setAttribute(name, value);
+      }
+      icon.appendChild(shape);
+    }
+
+    return icon;
+  }
 
   // === Root (same as before) ===
   function ensureUIRoot() {
@@ -36,6 +82,7 @@
     style.textContent = `
       :host {
         --ou-bg:#fff;--ou-fg:#17171c;--ou-brand:#1d1d21;--ou-accent:#b66d16;
+        --ou-icon:#66656b;
         --ou-border:#ebe9e4;--ou-elev:0 18px 50px rgba(25,22,17,0.24);
         --ou-radius:16px;--ou-font:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto;
       }
@@ -43,8 +90,13 @@
         border-radius:14px;box-shadow:var(--ou-elev);display:flex;gap:4px;
         padding:5px;pointer-events:auto;font-family:var(--ou-font);font-size:12px;}
       .ou-btn{cursor:pointer;border:0;border-radius:9px;padding:7px 9px;background:#fafaf8;
-        color:#4d4d54;font-size:11px;font-weight:700;transition:background .15s ease,color .15s ease;}
-      .ou-btn:hover{background:#fff3df;color:#704511;}
+        color:#4d4d54;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:6px;
+        white-space:nowrap;transition:background .15s ease,color .15s ease;}
+      .ou-btn svg{display:block;flex:none;color:var(--ou-icon);stroke:currentColor;stroke-width:1.65;
+        stroke-linecap:round;stroke-linejoin:round;fill:none;}
+      .ou-btn:hover{background:#f8f3ea;color:#704511;}
+      .ou-btn:hover svg{color:#8a642e;}
+      .ou-btn:focus-visible{outline:2px solid #b66d16;outline-offset:2px;}
       .ou-overlay{position:fixed;bottom:20px;right:20px;background:#1d1d21;color:#fff;
         border-radius:12px;padding:11px 14px;font-size:12px;pointer-events:auto;box-shadow:var(--ou-elev);}
       .ou-spinner{width:18px;height:18px;border:3px solid rgba(255,255,255,0.2);
@@ -66,7 +118,7 @@
       .ou-voice-btn:hover{background:#155fa0;}
       .ou-bubble__content{padding:16px;overflow:auto;font-size:13px;line-height:1.65;background:#f7f7f4;}
       .ou-bubble__footer{padding:8px 12px;font-size:10px;color:#aaa9b0;text-align:right;text-transform:uppercase;letter-spacing:.06em;}
-      .ou-consent-dialog{width:min(440px,calc(100vw - 40px));max-width:440px;padding:22px;border:1px solid var(--ou-border);
+      .ou-consent-dialog{pointer-events:auto;width:min(440px,calc(100vw - 40px));max-width:440px;padding:22px;border:1px solid var(--ou-border);
         border-radius:16px;background:#fff;color:var(--ou-fg);box-shadow:var(--ou-elev);font:13px/1.6 var(--ou-font);}
       .ou-consent-dialog::backdrop{background:rgba(20,18,16,.48);}
       .ou-consent-dialog h2{margin:0 0 10px;font-size:17px;line-height:1.3;}
@@ -137,7 +189,11 @@
       AI_ACTIONS.forEach(({ id, label }) => {
         const b = document.createElement("button");
         b.className = "ou-btn";
-        b.textContent = label;
+        b.type = "button";
+        b.appendChild(createActionIcon(id));
+        const labelSpan = document.createElement("span");
+        labelSpan.textContent = label;
+        b.appendChild(labelSpan);
         b.onclick = () => handleAction(id);
         ui.toolbar.appendChild(b);
       });
@@ -279,7 +335,7 @@
       const provider = MayaAIUtils.normalizeProvider(settings.provider);
       const identity = MayaAIUtils.getDataUseConsentIdentity(provider, settings.baseUrl);
       if (settings.dataUseConsents?.[provider] === identity) {
-        runAIAction(action, text);
+        runAIAction(action, text, provider);
         return;
       }
 
@@ -287,36 +343,61 @@
         provider,
         identity,
         MayaAIUtils.buildDataUseDisclosure(provider, settings.baseUrl),
-        () => runAIAction(action, text),
+        () => runAIAction(action, text, provider),
         () => showResultBubble("Request canceled. No text was sent.", action)
       );
     });
   }
 
-  function runAIAction(action, text) {
+  function runAIAction(action, text, provider) {
     showOverlay();
-    try {
-      chrome.runtime.sendMessage({ type: "RUN_AI_ACTION", action, text }, (response) => {
+
+    const sendAction = () => {
+      try {
+        chrome.runtime.sendMessage({ type: "RUN_AI_ACTION", action, text }, (response) => {
+          removeOverlay();
+          if (chrome.runtime.lastError) {
+            showResultBubble(`❌ ${chrome.runtime.lastError.message}`);
+            return;
+          }
+          if (response?.consentRequired) {
+            showDataUseConsent(
+              response.provider,
+              response.consentIdentity,
+              response.disclosure,
+              () => runAIAction(action, text, response.provider),
+              () => showResultBubble("Request canceled. No text was sent.", action)
+            );
+            return;
+          }
+          showResultBubble(response?.result || "❌ No response from AI", action);
+        });
+      } catch (error) {
         removeOverlay();
-        if (chrome.runtime.lastError) {
-          showResultBubble(`❌ ${chrome.runtime.lastError.message}`);
-          return;
-        }
-        if (response?.consentRequired) {
-          showDataUseConsent(
-            response.provider,
-            response.consentIdentity,
-            response.disclosure,
-            () => runAIAction(action, text),
-            () => showResultBubble("Request canceled. No text was sent.", action)
-          );
-          return;
-        }
-        showResultBubble(response?.result || "❌ No response from AI", action);
+        showResultBubble(`❌ ${error.message}`, action);
+      }
+    };
+
+    if (provider !== "chrome") {
+      sendAction();
+      return;
+    }
+
+    const openSidebar = globalThis.openMayaPageHelperSidebar;
+    if (typeof openSidebar !== "function") {
+      removeOverlay();
+      showResultBubble("❌ Could not open Maya chat for Chrome's on-device AI.", action);
+      return;
+    }
+
+    try {
+      Promise.resolve(openSidebar()).then(sendAction).catch((error) => {
+        removeOverlay();
+        showResultBubble(`❌ ${error.message}`, action);
       });
     } catch (error) {
       removeOverlay();
-      showResultBubble(`❌ ${error.message}`);
+      showResultBubble(`❌ ${error.message}`, action);
     }
   }
 

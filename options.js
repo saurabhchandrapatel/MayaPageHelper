@@ -10,6 +10,16 @@ document.addEventListener('DOMContentLoaded', () => {
   const baseUrlLabel = document.querySelector('label[for="baseUrl"]');
   const modelLabel = document.querySelector('label[for="model"]');
   const providerNote = document.getElementById('providerNote');
+  const ollamaModelPicker = MayaOllamaModelPicker.attach({
+    providerInput: provider,
+    baseUrlInput: baseUrl,
+    modelInput: model,
+    modelLabel,
+    picker: document.getElementById('ollamaModelPicker'),
+    modelSelect: document.getElementById('ollamaModelSelect'),
+    refreshButton: document.getElementById('refreshOllamaModels'),
+    status: document.getElementById('ollamaModelStatus')
+  });
 
   function updateProviderFields() {
     const usesChromeAI = provider.value === 'chrome';
@@ -25,6 +35,7 @@ document.addEventListener('DOMContentLoaded', () => {
     providerNote.textContent = usesChromeAI
       ? "Runs Gemini Nano on-device in supported Chrome 138+ desktop builds. No API key; Chrome may download the model on first use."
       : "";
+    ollamaModelPicker.syncProvider();
   }
 
   provider.addEventListener('change', updateProviderFields);
@@ -47,8 +58,22 @@ document.addEventListener('DOMContentLoaded', () => {
       baseUrl: baseUrl.value.trim(),
       model: model.value.trim()
     };
-    
+
+    if (settings.provider === 'ollama') {
+      try {
+        settings.baseUrl = MayaAIUtils.normalizeOllamaBaseUrl(settings.baseUrl);
+        settings.model = ollamaModelPicker.getModel();
+      } catch (error) {
+        status.textContent = error.message;
+        return;
+      }
+    }
+
     chrome.storage.local.set(settings, () => {
+      if (chrome.runtime.lastError) {
+        status.textContent = `Could not save settings: ${chrome.runtime.lastError.message}`;
+        return;
+      }
       status.textContent = 'Settings saved!';
       setTimeout(() => status.textContent = '', 2000);
     });

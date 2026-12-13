@@ -69,6 +69,27 @@ body {
   font-size: 11px;
   line-height: 1.45;
 }
+.ollama-model-picker label { margin-top: 8px; }
+.ollama-model-picker .secondary-button {
+  width: 100%;
+  min-height: 32px;
+  margin-top: 7px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #f7f7f4;
+  color: #4c4c54;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ollama-model-picker .secondary-button:disabled { cursor: wait; opacity: .65; }
+.ollama-model-picker p {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
 
 label {
   display: block;
@@ -154,4 +175,22 @@ select:focus {
   color: #74747e;
   text-align: center;
   font-size: 11px;
+}
+
+.settings-hint {
+  margin: 9px 0 0;
+  color: var(--muted);
+  text-align: center;
+  font-size: 10px;
+}
+
+.settings-hint button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #704511;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
 }

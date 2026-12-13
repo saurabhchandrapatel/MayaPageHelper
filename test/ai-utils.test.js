@@ -18,6 +18,15 @@ test("all implemented actions build non-empty prompts", () => {
   }
 });
 
+test("summary prompt requests a concise, complete, source-faithful result", () => {
+  const prompt = utils.buildPrompt("summarize", "The source text.");
+  assert.match(prompt, /1-3 complete sentences/);
+  assert.match(prompt, /preserve important technical distinctions/);
+  assert.match(prompt, /do not repeat it verbatim/);
+  assert.match(prompt, /end with an ellipsis/);
+  assert.match(prompt, /The source text\./);
+});
+
 test("grounded prompt requires exact quotes from supplied text", () => {
   const prompt = utils.buildGroundedPrompt("What is the key idea?", "The page says learning takes practice.");
   assert.match(prompt, /exact, contiguous quotes/);
@@ -98,6 +107,67 @@ test("data-use consent identity changes with the configured provider endpoint", 
     "ollama|http://localhost:11434"
   );
   assert.equal(utils.getDataUseConsentIdentity("openai"), "openai|");
+});
+
+test("Ollama endpoint defaults and normalization reject unsafe URL components", () => {
+  assert.equal(utils.normalizeOllamaBaseUrl(""), "http://localhost:11434");
+  assert.equal(utils.normalizeOllamaBaseUrl("localhost:11434/"), "http://localhost:11434");
+  assert.equal(utils.normalizeOllamaBaseUrl("https://ollama.example/api/"), "https://ollama.example/api");
+  assert.throws(() => utils.normalizeOllamaBaseUrl("ftp://ollama.example"), /HTTP\(S\)/);
+  assert.throws(() => utils.normalizeOllamaBaseUrl("http://user:pass@localhost:11434"), /credentials/);
+  assert.throws(() => utils.normalizeOllamaBaseUrl("http://localhost:11434?token=secret"), /query parameters/);
+});
+
+test("Ollama model discovery returns unique installed model names", async () => {
+  let requestedUrl;
+  const models = await utils.fetchOllamaModels("http://localhost:11434/", async (url) => {
+    requestedUrl = url;
+    return {
+      ok: true,
+      json: async () => ({
+        models: [{ name: "llama3.2" }, { name: "qwen2.5:7b" }, { name: "llama3.2" }, {}]
+      })
+    };
+  });
+
+  assert.equal(requestedUrl, "http://localhost:11434/api/tags");
+  assert.deepEqual(models, ["llama3.2", "qwen2.5:7b"]);
+});
+
+test("Ollama model discovery reports HTTP and malformed response errors", async () => {
+  await assert.rejects(
+    utils.fetchOllamaModels("", async () => ({
+      ok: false,
+      status: 503,
+      statusText: "Unavailable",
+      text: async () => "service offline"
+    })),
+    /503 Unavailable/
+  );
+  await assert.rejects(
+    utils.fetchOllamaModels("", async () => ({ ok: true, json: async () => ({}) })),
+    /invalid model list/
+  );
+});
+
+test("Ollama 403 errors explain local origin and remote access troubleshooting", () => {
+  const localError = utils.formatOllamaHttpError(
+    403,
+    "Forbidden",
+    '{"error":"origin denied"}',
+    "chrome-extension://exampleid"
+  );
+  assert.match(localError, /origin denied/);
+  assert.match(localError, /OLLAMA_ORIGINS/);
+  assert.match(localError, /chrome-extension:\/\/exampleid/);
+  assert.match(localError, /Do not allow all origins/);
+
+  const remoteError = utils.formatOllamaHttpError(
+    403,
+    "Forbidden",
+    ""
+  );
+  assert.match(remoteError, /For remote endpoints, check access policy/);
 });
 
 test("provider disclosures distinguish cloud services from local processing", () => {

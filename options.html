@@ -27,10 +27,21 @@
   <label for="model">Model:</label>
   <input type="text" id="model" placeholder="Provider-specific model name" />
 
+  <div id="ollamaModelPicker" hidden>
+    <label for="ollamaModelSelect">Installed Ollama models:</label>
+    <select id="ollamaModelSelect" disabled>
+      <option value="">Refresh to load models</option>
+    </select>
+    <button id="refreshOllamaModels" type="button">Refresh models</button>
+    <p id="ollamaModelStatus" role="status" aria-live="polite"></p>
+  </div>
+
   <button id="saveBtn">Save Settings</button>
   <button id="resetConsentBtn" type="button">Reset AI data consent</button>
   <p id="status"></p>
 
+  <script src="ai-utils.js"></script>
+  <script src="ollama-model-picker.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

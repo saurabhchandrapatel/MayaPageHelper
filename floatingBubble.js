@@ -34,18 +34,21 @@ aiBubble.addEventListener("mouseleave", () => {
 });
 aiBubble.addEventListener("click", () => {
   openSidebar();
-  aiBubble.style.display = "none"; // hide bubble when sidebar opens
 });
 
 
 let sidebarFrame = null;
+let sidebarReadyPromise = null;
 
 function openSidebar() {
-  if (sidebarFrame) return;
+  if (sidebarFrame) return sidebarReadyPromise || Promise.resolve();
 
   const url = chrome.runtime.getURL("sidebar.html");
   sidebarFrame = document.createElement("iframe");
   sidebarFrame.src = url;
+  sidebarReadyPromise = new Promise((resolve) => {
+    sidebarFrame.addEventListener("load", resolve, { once: true });
+  });
 
   Object.assign(sidebarFrame.style, {
     position: "fixed",
@@ -64,24 +67,17 @@ function openSidebar() {
 
   sidebarFrame.id = "ai-sidebar-frame";
   document.documentElement.appendChild(sidebarFrame);
+  aiBubble.style.display = "none";
 
-  // ✨ Make iframe draggable after it loads
-  // sidebarFrame.addEventListener("load", () => {
-  //   makeIframeDraggable(sidebarFrame);
-  // });
-  // Listen for messages from the sidebar to close it
-  window.addEventListener("message", (event) => {
-    // if (event.origin !== chrome.runtime.getURL("")) return; // or check specific origin
-    handleSidebarMessage(event);
-  });
-
+  window.addEventListener("message", handleSidebarMessage);
+  return sidebarReadyPromise;
 }
 
-
+globalThis.openMayaPageHelperSidebar = openSidebar;
 
 function handleSidebarMessage(event) {
   if (!sidebarFrame || event.source !== sidebarFrame.contentWindow) return;
-  if (event.data.type === "CLOSE_SIDEBAR") {
+  if (event.data?.type === "CLOSE_SIDEBAR") {
     closeSidebar();
   }
 }
@@ -90,6 +86,7 @@ function closeSidebar() {
   if (sidebarFrame) {
     sidebarFrame.remove();
     sidebarFrame = null;
+    sidebarReadyPromise = null;
   }
   window.removeEventListener("message", handleSidebarMessage);
   aiBubble.style.display = "grid";
