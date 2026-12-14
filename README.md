@@ -66,7 +66,7 @@ For a remote Ollama endpoint, check that server's access policy and authenticati
 ## Installation
 
 ### From Chrome Web Store
-[Link when published]
+[Install Maya Page Helper from the Chrome Web Store](https://chromewebstore.google.com/detail/maya-page-helper/mmkpldnbhfkhpgleoomegnookmkpdhda)
 
 ### Manual Installation
 1. Download or clone this repository

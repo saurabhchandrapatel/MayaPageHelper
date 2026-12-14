@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Maya Page Helper",
   "short_name": "Maya Helper",
-  "version": "1.0.5",
+  "version": "1.4.0",
   "minimum_chrome_version": "88",
   "description": "Summarize, explain, and chat about selected text or page content with your chosen AI provider.",
 
