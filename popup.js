@@ -25,7 +25,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function updateProviderFields() {
     const provider = aiProvider.value;
-    const needsKey = provider === "openai" || provider === "gemini";
+    const needsKey = provider === "openai" || provider === "gemini" || provider === "custom";
     const needsEndpoint = provider === "ollama" || provider === "custom";
     const usesChromeAI = provider === "chrome";
     apiKeySection.hidden = !needsKey;

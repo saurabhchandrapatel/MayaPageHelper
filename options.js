@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function updateProviderFields() {
     const usesChromeAI = provider.value === 'chrome';
-    const needsKey = provider.value === 'openai' || provider.value === 'gemini';
+    const needsKey = provider.value === 'openai' || provider.value === 'gemini' || provider.value === 'custom';
     const needsEndpoint = provider.value === 'ollama' || provider.value === 'custom';
     apiKeyLabel.hidden = !needsKey;
     apiKey.hidden = !needsKey;
